@@ -2,7 +2,7 @@
 
 **Your network. Full visibility.**
 
-All-in-One Network Intelligence Platform by **VYNX Technology**. A local-first Rust application with a shared Svelte interface for Linux, Windows and the browser. It has no account requirement, advertising, subscription or vendor usage tracking. The latest completed version is **0.2.0 — Traffic Intelligence**; current development is **0.3.0-dev.2**, with local host monitoring and threshold alerts.
+All-in-One Network Intelligence Platform by **VYNX Technology**. A local-first Rust application with a shared Svelte interface for Linux, Windows and the browser. It has no account requirement, advertising, subscription or vendor usage tracking. The latest completed version is **0.2.0 — Traffic Intelligence**; current development is **0.3.0-dev.5**, with local host monitoring, threshold alerts, lightweight remote agents, Docker containers and authenticated TLS remote access.
 
 NetPulse measures the host on which its core runs. Monitor only infrastructure you own or are authorized to administer.
 
@@ -12,6 +12,9 @@ NetPulse measures the host on which its core runs. Monitor only infrastructure y
 
 - Local core-host CPU, RAM, swap, system uptime and mounted filesystem capacity, with bounded CPU/RAM/swap history and CSV/JSON export.
 - Local threshold rules with sustained duration, separate recovery thresholds, persistent transition history and opt-in Desktop notifications.
+- Lightweight `netpulse-agent` push monitoring with one-time SHA-256 hashed bearer tokens, optional per-agent IP allowlists, bounded agent history and optional container forwarding (`--docker`).
+- Opt-in read-only Docker container monitoring via local socket, named pipe or loopback TCP with cgroup CPU/memory/I/O stats and container history.
+- Authenticated remote access for `netpulse-server` with PBKDF2-HMAC-SHA256 passwords, login rate limiting, `HttpOnly; SameSite=Strict` sessions, personal API tokens and built-in TLS (`NETPULSE_TLS_CERT` / `NETPULSE_TLS_KEY`).
 - UDP collection of NetFlow v5/v9, IPFIX and sFlow v5 from explicitly allowed exporters.
 - Traffic by endpoint, protocol and observed path, equal-window period comparisons, filters, pagination, CSV and JSON exports.
 - Read-only SNMPv3 authPriv polling with SHA-256 or SHA-1 authentication and AES-128 privacy, real IF-MIB interface discovery, Counter64 history and reset-aware speeds.
@@ -26,7 +29,7 @@ NetPulse measures the host on which its core runs. Monitor only infrastructure y
 - Dark, light and system themes, English and Ukrainian, responsive navigation and keyboard-accessible details dialogs.
 - A Tauri 2 application running its own embedded core, with native window controls, a tray menu and optional native notifications. It does not start an HTTP server.
 
-Remote agents, containers, Security and advanced Alerts remain future work. There are no production mock metrics. Missing information is shown as unavailable rather than estimated.
+Security and advanced Alerts remain future work. There are no production mock metrics. Missing information is shown as unavailable rather than estimated.
 
 ## Host infrastructure (0.3 development)
 
@@ -212,13 +215,13 @@ The default server accepts only loopback hosts, enforces same-origin browser req
 
 There are no automatic external connectivity checks. Diagnostics contact only the user-requested host and the local gateway. SNMP contacts only explicitly configured, enabled profiles with unlocked credentials; the flow collector only receives permitted exports. The application does not collect packet payloads or private message contents.
 
-Remote HTTP binding is deliberately disabled in this release because built-in user authentication and TLS are not implemented. For a personal remote server, keep NetPulse bound to loopback and use an authenticated SSH tunnel:
+Remote HTTP binding (`NETPULSE_BIND` set to a non-loopback address) refuses to start unless authentication is enabled (either already configured in SQLite or via `NETPULSE_ADMIN_PASSWORD` / `NETPULSE_ADMIN_USER`) and TLS is configured (`NETPULSE_TLS_CERT` and `NETPULSE_TLS_KEY`, or explicit `NETPULSE_ALLOW_INSECURE_PROXY=1` behind a TLS-terminating reverse proxy). For personal remote access without exposing ports, an SSH tunnel also remains supported:
 
 ```sh
 ssh -L 8750:127.0.0.1:8750 user@your-server
 ```
 
-Then open `http://127.0.0.1:8750` locally. Do not expose this release through an unauthenticated public reverse proxy.
+Then open `http://127.0.0.1:8750` locally. Do not disable authentication or expose NetPulse over unencrypted public HTTP.
 
 ## Checks
 
@@ -228,10 +231,13 @@ pnpm test
 pnpm build
 cargo fmt --all -- --check
 cargo test --workspace --exclude netpulse-desktop
-cargo build -p netpulse-server
+cargo build -p netpulse-server -p netpulse-agent
 node scripts/smoke.mjs
 node scripts/telemetry-smoke.mjs
 node scripts/alerts-smoke.mjs
+node scripts/agents-smoke.mjs
+node scripts/docker-smoke.mjs
+node scripts/auth-smoke.mjs
 # Optional on Linux with Net-SNMP snmpd installed:
 bash scripts/check-snmp.sh
 cargo check -p netpulse-desktop

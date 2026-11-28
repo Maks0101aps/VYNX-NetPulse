@@ -1,6 +1,6 @@
 {
   "name": "vynx-netpulse",
-  "version": "0.3.0-dev.2",
+  "version": "0.3.0-dev.5",
   "private": true,
   "packageManager": "pnpm@11.3.0",
   "scripts": {

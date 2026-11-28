@@ -2,6 +2,22 @@
 
 Changes follow Semantic Versioning and Conventional Commits.
 
+## 0.3.0-dev.5 — Unreleased
+
+- Add authenticated remote access for `netpulse-server` with PBKDF2-HMAC-SHA256 (`ring`) passwords, per-IP login rate limiting (`429 Retry-After`), `HttpOnly; SameSite=Strict` sessions (and `Secure` under TLS), personal API tokens (`npapi_...`), and active session management.
+- Add native TLS 1.2/1.3 listener (`tokio-rustls` + `rustls` PEM loader) supporting HTTPS and WSS (`NETPULSE_TLS_CERT`, `NETPULSE_TLS_KEY`), HSTS headers, and startup guards that refuse non-loopback HTTP binding without authentication and TLS (or explicit `NETPULSE_ALLOW_INSECURE_PROXY=1`).
+- Add Svelte Login screen, sign-out control, and Settings Remote access & authentication panel; upgrade storage to schema 7 and verify via `scripts/auth-smoke.mjs`.
+
+## 0.3.0-dev.4 — Unreleased
+
+- Add shared `netpulse-docker` Engine API client supporting Unix sockets, Windows named pipes, and loopback TCP endpoints (`DOCKER_HOST` or explicit override), collecting container inventory, cgroup v1/v2 CPU%, memory usage/limits, network Rx/Tx, block R/W, and PIDs.
+- Add opt-in background Docker polling, bounded `container_samples` history (100,000 rows), retention/clear integration, `netpulse-agent --docker` reporting, Infrastructure Docker tab, and `scripts/docker-smoke.mjs` (schema 6).
+
+## 0.3.0-dev.3 — Unreleased
+
+- Add standalone lightweight `netpulse-agent` binary pushing real `sysinfo` CPU, memory, swap, disk, and interface metrics over HTTP/HTTPS (`--ca-cert`, `--once`, `--interval`) with constant-time SHA-256 bearer tokens (`npag_...`) and optional per-agent source IP allowlists.
+- Add optional dedicated agent ingest listener in `netpulse-core` (for Desktop or isolated LAN ingest), `POST /api/agents/ingest` in `netpulse-server`, bounded `agent_samples` history, Infrastructure Remote agents tab, and `scripts/agents-smoke.mjs` (schema 5).
+
 ## 0.3.0-dev.2 — Unreleased
 
 - Add opt-in local CPU, memory, swap and selected-filesystem threshold rules, shared across Web and Desktop.
