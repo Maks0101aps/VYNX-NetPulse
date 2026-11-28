@@ -2,6 +2,15 @@
 
 Changes follow Semantic Versioning and Conventional Commits.
 
+## 0.3.0-dev.2 — Unreleased
+
+- Add opt-in local CPU, memory, swap and selected-filesystem threshold rules, shared across Web and Desktop.
+- Evaluate sustained thresholds using monotonic elapsed time and separate recovery thresholds; missing/stale data is unknown and breaks pending duration without inventing recovery.
+- Persist firing, recovered and cancelled transitions with original rule context, stable cursor pagination, CSV export and a 10,000-event cap within retention.
+- Preserve unaffected rule state on edits; editing/removing/disabling a firing rule records cancellation. Restart begins a fresh evaluation, while history clearing preserves rule configuration and current monitoring state.
+- Add optional native desktop notifications for committed transitions, using the existing notification setting. No external delivery services are contacted.
+- Upgrade storage to schema 4, add validation and lifecycle tests, and add real-memory alert integration checks to CI. Agent, Docker and remote administration remain future 0.3 work.
+
 ## 0.3.0-dev.1 — Unreleased
 
 - Begin Infrastructure with real local core-host CPU, RAM, swap, system uptime and mounted filesystem capacities, shared by Desktop and Web.

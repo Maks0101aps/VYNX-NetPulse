@@ -2,7 +2,7 @@
 
 **Your network. Full visibility.**
 
-All-in-One Network Intelligence Platform by **VYNX Technology**. A local-first Rust application with a shared Svelte interface for Linux, Windows and the browser. It has no account requirement, advertising, subscription or vendor usage tracking. The latest completed version is **0.2.0 — Traffic Intelligence**; current development is **0.3.0-dev.1**, beginning with local host infrastructure monitoring.
+All-in-One Network Intelligence Platform by **VYNX Technology**. A local-first Rust application with a shared Svelte interface for Linux, Windows and the browser. It has no account requirement, advertising, subscription or vendor usage tracking. The latest completed version is **0.2.0 — Traffic Intelligence**; current development is **0.3.0-dev.2**, with local host monitoring and threshold alerts.
 
 NetPulse measures the host on which its core runs. Monitor only infrastructure you own or are authorized to administer.
 
@@ -11,6 +11,7 @@ NetPulse measures the host on which its core runs. Monitor only infrastructure y
 ## What works
 
 - Local core-host CPU, RAM, swap, system uptime and mounted filesystem capacity, with bounded CPU/RAM/swap history and CSV/JSON export.
+- Local threshold rules with sustained duration, separate recovery thresholds, persistent transition history and opt-in Desktop notifications.
 - UDP collection of NetFlow v5/v9, IPFIX and sFlow v5 from explicitly allowed exporters.
 - Traffic by endpoint, protocol and observed path, equal-window period comparisons, filters, pagination, CSV and JSON exports.
 - Read-only SNMPv3 authPriv polling with SHA-256 or SHA-1 authentication and AES-128 privacy, real IF-MIB interface discovery, Counter64 history and reset-aware speeds.
@@ -39,7 +40,21 @@ CPU, memory and swap percentages persist at the collection cadence. Queries retu
 
 The page polls only while mounted and visible, marks measurements older than 20 seconds as stale, and retains the last values on a request failure. CSV exports the displayed averaged percentage history; JSON includes the current host status and that history. REST `GET /api/infrastructure/host` and `GET /api/infrastructure/history?seconds=3600` share the same engine/storage with the Desktop `host_status` and `host_history` actions.
 
-Opening an existing 0.1/0.2 database upgrades it to schema 3, preserving settings and network history. Back up the database with the previous application stopped; the older version cannot open schema 3. The `v0.2.0` Git tag remains the completed Traffic Intelligence release; no completed 0.3 release is claimed.
+Opening an existing 0.1/0.2 or earlier 0.3-development database upgrades it to schema 4, preserving settings and network history. Back up the database with the previous application stopped; the older version cannot open schema 4. The `v0.2.0` Git tag remains the completed Traffic Intelligence release; no completed 0.3 release is claimed.
+
+## Local alert rules (0.3 development)
+
+Open **Alerts**, add a named rule, select CPU, memory, swap or disk capacity, set trigger/recovery percentages and duration, then enable and save. Monitoring always uses the saved configuration; new rules are disabled by default. Up to 32 rules are supported, with a trigger of 1–100%, a lower recovery threshold of 0% or more, and a duration of 5–3,600 seconds. Disk rules match one exact OS mount point; unavailable/removed mounts and unconfigured swap are unknown.
+
+The five-second host collector evaluates actual instantaneous readings. A rule fires only after continuously observed values at or above its trigger for the configured monotonic duration. Intermediate drops reset pending duration. Once firing, it stays latched until a reading at or below recovery; the gap between thresholds prevents repeated flapping. Missing/nonfinite readings and collection gaps longer than 15 seconds break pending duration and show unknown, while preserving an already firing latch. Missing data never creates recovery. Evaluation can lag the requested duration by one collection interval; gaps between readings do not prove what happened continuously at the OS level.
+
+Only committed **firing**, **recovered** and **cancelled** transitions are shown/delivered. Changes to unrelated rules preserve state; changing, disabling or deleting a firing rule cancels that evaluation. A cancellation is not a measurement-based recovery. Original names, metric, mount, thresholds and observed values are retained in the journal even after rule edits/deletion. Cursor pagination serves up to 100 events per API request (50 in the UI); CSV exports the displayed page. History retains at most 10,000 transitions and follows the shared retention setting.
+
+Rules and transition history persist in SQLite. Runtime pending timers/latches start fresh after core restart: an enabled rule may fire again after a new sustained observation. Clear history removes transition records while preserving rules and current runtime monitoring state, so an already firing rule does not immediately create a duplicate. Rule edits and transitions serialize with history clearing; transition-storage failures remain visible rather than advancing to an unrecorded state.
+
+Desktop receives new committed transitions through a bounded internal channel and displays native notifications only when **Desktop notifications** is enabled in Settings. OS permissions/settings can suppress delivery; the local journal remains the source of truth. Web shows status and history in the dashboard without browser push notifications. Email, Telegram, Discord and webhook delivery are not implemented or contacted.
+
+REST `GET /api/alerts`, `PUT /api/alerts/rules` (an array of complete rule objects), and `GET /api/alerts/history?limit=50&before_id=123` share the Desktop `alert_status`, `save_alert_rules` and `alert_history` actions. Rules currently apply to the local core host; network-device availability, flow thresholds and remote-agent alerting remain future work. `scripts/alerts-smoke.mjs` uses an isolated database and real OS memory readings to verify duration, deduplication, cancellation, pagination, restart and clearing. It does not create artificial load or deliver external notifications.
 
 ## Connect telemetry sources
 
@@ -92,7 +107,7 @@ SNMP measures the selected equipment interfaces; it does not attribute router-in
 
 ### Existing installations and storage bounds
 
-Stop the previous version and back up its SQLite database before upgrading. Schema 2 introduced telemetry tables in 0.2; current development upgrades to schema 3 for host resource history, preserving existing preferences, custom device names and network history. Newer unknown schemas are rejected. Migration regression tests verify preservation of existing settings and samples.
+Stop the previous version and back up its SQLite database before upgrading. Schema 2 introduced telemetry tables in 0.2; current development upgrades to schema 4 for host resource history and alerts, preserving existing preferences, custom device names and network history. Newer unknown schemas are rejected. Migration regression tests verify preservation of existing settings and samples.
 
 The shared retention setting applies to telemetry, with additional hard limits of **200,000 flow records** and **200,000 router-interface samples**. High-volume collection can evict old rows before the requested retention duration. The Flows page shows retained counts and the oldest retained observation, and flags the row limit. Comparisons describe available observations, not guaranteed exporter/network coverage. Clear history removes flow/router measurements together with host traffic, diagnostics and events while preserving public source configuration and device names; pending pre-clear telemetry batches are discarded.
 
@@ -216,6 +231,7 @@ cargo test --workspace --exclude netpulse-desktop
 cargo build -p netpulse-server
 node scripts/smoke.mjs
 node scripts/telemetry-smoke.mjs
+node scripts/alerts-smoke.mjs
 # Optional on Linux with Net-SNMP snmpd installed:
 bash scripts/check-snmp.sh
 cargo check -p netpulse-desktop
