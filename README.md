@@ -2,7 +2,7 @@
 
 **Your network. Full visibility.**
 
-All-in-One Network Intelligence Platform by **VYNX Technology**. Version **0.2.0 — Traffic Intelligence** is a local-first Rust application with a shared Svelte interface for Linux, Windows and the browser. It has no account requirement, advertising, subscription or vendor usage tracking.
+All-in-One Network Intelligence Platform by **VYNX Technology**. A local-first Rust application with a shared Svelte interface for Linux, Windows and the browser. It has no account requirement, advertising, subscription or vendor usage tracking. The latest completed version is **0.2.0 — Traffic Intelligence**; current development is **0.3.0-dev.1**, beginning with local host infrastructure monitoring.
 
 NetPulse measures the host on which its core runs. Monitor only infrastructure you own or are authorized to administer.
 
@@ -10,6 +10,7 @@ NetPulse measures the host on which its core runs. Monitor only infrastructure y
 
 ## What works
 
+- Local core-host CPU, RAM, swap, system uptime and mounted filesystem capacity, with bounded CPU/RAM/swap history and CSV/JSON export.
 - UDP collection of NetFlow v5/v9, IPFIX and sFlow v5 from explicitly allowed exporters.
 - Traffic by endpoint, protocol and observed path, equal-window period comparisons, filters, pagination, CSV and JSON exports.
 - Read-only SNMPv3 authPriv polling with SHA-256 or SHA-1 authentication and AES-128 privacy, real IF-MIB interface discovery, Counter64 history and reset-aware speeds.
@@ -24,7 +25,21 @@ NetPulse measures the host on which its core runs. Monitor only infrastructure y
 - Dark, light and system themes, English and Ukrainian, responsive navigation and keyboard-accessible details dialogs.
 - A Tauri 2 application running its own embedded core, with native window controls, a tray menu and optional native notifications. It does not start an HTTP server.
 
-Infrastructure, Security and advanced Alerts are marked as future modules. There are no production mock metrics. Missing information is shown as unavailable rather than estimated.
+Remote agents, containers, Security and advanced Alerts remain future work. There are no production mock metrics. Missing information is shown as unavailable rather than estimated.
+
+## Host infrastructure (0.3 development)
+
+Open **Infrastructure** to monitor the computer running the core. A Web browser observes its server host; Desktop observes its own embedded-core host. This initial block does not connect remote agents or expose remote administration.
+
+CPU and memory refresh approximately every five seconds in an independent blocking worker. The first CPU reading is unavailable until a second reading establishes a delta. CPU is normalized to 0–100% across logical CPUs. Memory pressure is `(total − OS-available) / total`, not a sum of process allocations. Zero configured swap is shown explicitly, with no invented percentage. Uptime belongs to the OS, independently of NetPulse's monitoring session.
+
+Mounted filesystem capacities are OS-reported, limited to 128 entries and never summed: mount points can share physical storage. Invalid capacity reads remain unavailable. Collection does not enumerate processes or read file contents. Temperature, disk history and per-container metrics are not collected in this block. Depending on permissions, virtualization and filesystem support, the OS may expose fewer mounts or host-wide rather than container-limited resources.
+
+CPU, memory and swap percentages persist at the collection cadence. Queries return at most 601 averaged points, missing percentages remain null, and visible long gaps break the chart. The existing retention setting applies, with a hard cap of 100,000 samples (roughly 5.8 days at a five-second cadence). A selected seven-day range can therefore contain less history. Clearing history also removes these measurements; queued pre-clear host reads cannot repopulate it. Mounts and hostnames are returned live, not persisted as host-history metadata.
+
+The page polls only while mounted and visible, marks measurements older than 20 seconds as stale, and retains the last values on a request failure. CSV exports the displayed averaged percentage history; JSON includes the current host status and that history. REST `GET /api/infrastructure/host` and `GET /api/infrastructure/history?seconds=3600` share the same engine/storage with the Desktop `host_status` and `host_history` actions.
+
+Opening an existing 0.1/0.2 database upgrades it to schema 3, preserving settings and network history. Back up the database with the previous application stopped; the older version cannot open schema 3. The `v0.2.0` Git tag remains the completed Traffic Intelligence release; no completed 0.3 release is claimed.
 
 ## Connect telemetry sources
 
@@ -77,7 +92,7 @@ SNMP measures the selected equipment interfaces; it does not attribute router-in
 
 ### Existing installations and storage bounds
 
-Stop 0.1.0 before opening its database with 0.2.0. Back up the SQLite database before upgrading. Schema version 2 adds telemetry tables while preserving existing preferences, custom device names and host history; newer unknown schemas are rejected. A migration regression test verifies preservation of existing settings and samples.
+Stop the previous version and back up its SQLite database before upgrading. Schema 2 introduced telemetry tables in 0.2; current development upgrades to schema 3 for host resource history, preserving existing preferences, custom device names and network history. Newer unknown schemas are rejected. Migration regression tests verify preservation of existing settings and samples.
 
 The shared retention setting applies to telemetry, with additional hard limits of **200,000 flow records** and **200,000 router-interface samples**. High-volume collection can evict old rows before the requested retention duration. The Flows page shows retained counts and the oldest retained observation, and flags the row limit. Comparisons describe available observations, not guaranteed exporter/network coverage. Clear history removes flow/router measurements together with host traffic, diagnostics and events while preserving public source configuration and device names; pending pre-clear telemetry batches are discarded.
 

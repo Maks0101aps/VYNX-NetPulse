@@ -2,6 +2,14 @@
 
 Changes follow Semantic Versioning and Conventional Commits.
 
+## 0.3.0-dev.1 — Unreleased
+
+- Begin Infrastructure with real local core-host CPU, RAM, swap, system uptime and mounted filesystem capacities, shared by Desktop and Web.
+- Independently collect OS metrics about every five seconds without enumerating processes; first CPU rates and missing capacities remain unavailable.
+- Persist bounded resource history (100,000 samples, up to 601 averaged query points), preserve missing data, and include it in retention and history clearing.
+- Add lazy Infrastructure UI with percentage charts, filesystem table, stale/error states, CSV/JSON export and English/Ukrainian labels.
+- Add schema 3 upgrade preserving existing network preferences/history. This is an initial development block; remote agents, Docker, alert rules and authenticated remote administration remain outstanding for 0.3.
+
 ## 0.2.0 — 2026-11-28
 
 ### Added

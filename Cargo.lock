@@ -2670,14 +2670,14 @@ dependencies = [
 
 [[package]]
 name = "netpulse-common"
-version = "0.2.0"
+version = "0.3.0-dev.1"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "netpulse-core"
-version = "0.2.0"
+version = "0.3.0-dev.1"
 dependencies = [
  "netpulse-common",
  "netpulse-storage",
@@ -2691,7 +2691,7 @@ dependencies = [
 
 [[package]]
 name = "netpulse-desktop"
-version = "0.2.0"
+version = "0.3.0-dev.1"
 dependencies = [
  "netpulse-common",
  "netpulse-core",
@@ -2704,7 +2704,7 @@ dependencies = [
 
 [[package]]
 name = "netpulse-server"
-version = "0.2.0"
+version = "0.3.0-dev.1"
 dependencies = [
  "axum",
  "netpulse-common",
@@ -2719,7 +2719,7 @@ dependencies = [
 
 [[package]]
 name = "netpulse-storage"
-version = "0.2.0"
+version = "0.3.0-dev.1"
 dependencies = [
  "netpulse-common",
  "serde_json",
@@ -2729,7 +2729,7 @@ dependencies = [
 
 [[package]]
 name = "netpulse-telemetry"
-version = "0.2.0"
+version = "0.3.0-dev.1"
 dependencies = [
  "netpulse-common",
  "netpulse-storage",
@@ -2768,6 +2768,15 @@ dependencies = [
  "serde",
  "tauri-winrt-notification",
  "zbus 6.5.0",
+]
+
+[[package]]
+name = "ntapi"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3b335231dfd352ffb0f8017f3b6027a4917f7df785ea2143d8af2adc66980ae"
+dependencies = [
+ "winapi",
 ]
 
 [[package]]
@@ -4494,6 +4503,8 @@ checksum = "4fc858248ea01b66f19d8e8a6d55f41deaf91e9d495246fd01368d99935c6c01"
 dependencies = [
  "core-foundation-sys",
  "libc",
+ "memchr",
+ "ntapi",
  "windows 0.57.0",
 ]
 
