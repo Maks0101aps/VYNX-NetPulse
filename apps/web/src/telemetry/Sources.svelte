@@ -334,7 +334,7 @@
           <thead>
             <tr>
               <th>{t("Exporter")}</th><th>{t("Datagrams")}</th><th>
-                {t("Stored records")}
+                {t("Persisted records (session)")}
               </th><th>{t("Missing templates")}</th><th>
                 {t("Malformed")}
               </th><th>{t("Unsupported items")}</th><th>

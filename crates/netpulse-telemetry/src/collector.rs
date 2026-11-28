@@ -38,7 +38,11 @@ pub async fn receive(
             }
         };
         let peer = canonical(peer);
-        let Some(exporter) = config.exporters.iter().find(|e| e.address == peer.ip()) else {
+        let Some(exporter) = config
+            .exporters
+            .iter()
+            .find(|e| e.address.to_canonical() == peer.ip())
+        else {
             let mut s = manager.status.write().await;
             s.collector.rejected = s.collector.rejected.saturating_add(1);
             buffer[..length].fill(0);

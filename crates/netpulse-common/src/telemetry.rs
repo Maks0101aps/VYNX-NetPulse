@@ -71,6 +71,7 @@ fn valid_name(s: &str) -> bool {
     !s.trim().is_empty() && s.chars().count() <= 80 && !s.chars().any(char::is_control)
 }
 fn valid_address(ip: IpAddr) -> bool {
+    let ip = ip.to_canonical();
     !ip.is_unspecified() && !ip.is_multicast() && ip != IpAddr::from([255, 255, 255, 255])
 }
 impl TelemetryConfig {
@@ -94,7 +95,7 @@ impl TelemetryConfig {
                 || !valid_name(&e.name)
                 || !valid_address(e.address)
                 || !ids.insert(&e.id)
-                || !addresses.insert(e.address)
+                || !addresses.insert(e.address.to_canonical())
             {
                 return Err(
                     "Exporter IDs and addresses must be unique, with a valid name and unicast IP"

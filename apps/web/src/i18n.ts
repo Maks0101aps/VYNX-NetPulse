@@ -1,4 +1,9 @@
 export const uk: Record<string, string> = {
+  Limited: "Обмежені дані",
+  "Persisted records (session)": "Збережено за сеанс",
+  "Local-first · No usage tracking · Apache 2.0":
+    "Локальні дані · Без відстеження · Apache 2.0",
+  "Top 32": "Перші 32",
   "Credentials in memory": "Облікові дані в пам’яті",
   "Unsupported items": "Непідтримувані елементи",
   "v9 and IPFIX need templates from the same exporter session. Collector counters reset only when collector configuration changes.":

@@ -195,7 +195,20 @@ async fn poll_profile(manager: Arc<Telemetry>, profile: SnmpProfile, secret: snm
                     let mut status = manager.status.write().await;
                     if let Some(s) = status.snmp.iter_mut().find(|s| s.id == profile.id) {
                         s.last_success = Some(now());
-                        s.state = if stored.is_ok() { "online" } else { "error" }.into();
+                        let complete = samples.iter().all(|i| {
+                            i.received.is_some()
+                                && i.transmitted.is_some()
+                                && i.uptime_ticks.is_some()
+                                && i.discontinuity_ticks.is_some()
+                        });
+                        s.state = if stored.is_err() {
+                            "error"
+                        } else if complete {
+                            "online"
+                        } else {
+                            "limited"
+                        }
+                        .into();
                         s.error = stored
                             .err()
                             .map(|e| format!("SNMP history storage failed: {e}"));

@@ -81,6 +81,12 @@
     try {
       const result = await request<FlowAnalytics>("flow_analytics", q);
       if (mounted && token === generation) {
+        if ((q.offset ?? 0) > 0 && (q.offset ?? 0) >= result.matched_records) {
+          offset = result.matched_records
+            ? Math.floor((result.matched_records - 1) / 50) * 50
+            : 0;
+          return;
+        }
         data = result;
         error = "";
       }
@@ -459,7 +465,10 @@
         </div>
       </section>
       <section class="panel">
-        <div class="panel-header"><h2>{t("Protocol distribution")}</h2></div>
+        <div class="panel-header">
+          <h2>{t("Protocol distribution")}</h2>
+          <span class="badge">{t("Top 32")}</span>
+        </div>
         <div class="table-scroll">
           <table>
             <thead>
@@ -535,7 +544,7 @@
                 </td><td class="small-text">
                   {config?.collector.exporters.find(
                     (e) => e.id === f.exporter_id,
-                  )?.name ?? f.exporter_id}<small class="record-format">
+                  )?.name ?? f.exporter_address}<small class="record-format">
                     {f.format} · {t("Domain")}
                     {f.observation_domain}
                   </small>

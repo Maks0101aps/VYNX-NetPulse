@@ -103,8 +103,9 @@ async fn telemetry_config(State(e): State<Arc<Engine>>) -> Json<TelemetryConfig>
 }
 async fn save_telemetry_config(
     State(e): State<Arc<Engine>>,
-    Json(config): Json<TelemetryConfig>,
+    payload: Result<Json<TelemetryConfig>, axum::extract::rejection::JsonRejection>,
 ) -> ApiResult<bool> {
+    let Json(config) = payload.map_err(|e| error(e.body_text()))?;
     e.telemetry.save_config(config).await.map_err(error)?;
     Ok(Json(true))
 }
@@ -113,22 +114,28 @@ async fn telemetry_status(State(e): State<Arc<Engine>>) -> Json<TelemetryStatus>
 }
 async fn flow_analytics(
     State(e): State<Arc<Engine>>,
-    Query(q): Query<FlowQuery>,
+    query: Result<Query<FlowQuery>, axum::extract::rejection::QueryRejection>,
 ) -> ApiResult<FlowAnalytics> {
+    let Query(q) = query.map_err(|e| error(e.body_text()))?;
     q.validate().map_err(error)?;
     Ok(Json(e.storage.flow_analytics(&q).await.map_err(error)?))
 }
 async fn router_history(
     State(e): State<Arc<Engine>>,
-    Query(q): Query<RouterHistoryQuery>,
+    query: Result<Query<RouterHistoryQuery>, axum::extract::rejection::QueryRejection>,
 ) -> ApiResult<Vec<RouterSample>> {
+    let Query(q) = query.map_err(|e| error(e.body_text()))?;
     q.validate().map_err(error)?;
     Ok(Json(e.storage.router_history(&q).await.map_err(error)?))
 }
 async fn snmp_credentials(
     State(e): State<Arc<Engine>>,
-    Json(input): Json<netpulse_core::telemetry::snmp::CredentialInput>,
+    payload: Result<
+        Json<netpulse_core::telemetry::snmp::CredentialInput>,
+        axum::extract::rejection::JsonRejection,
+    >,
 ) -> ApiResult<bool> {
+    let Json(input) = payload.map_err(|_| error("Invalid SNMP credential fields"))?;
     e.telemetry.set_credentials(input).await.map_err(error)?;
     Ok(Json(true))
 }
@@ -218,7 +225,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_else(|_| "127.0.0.1:8750".into())
         .parse()?;
     if !addr.ip().is_loopback() {
-        return Err("Remote binding is disabled in 0.1.0; authentication and TLS are required before enabling remote access".into());
+        return Err("Remote HTTP binding is disabled; authentication and TLS are required before enabling remote access".into());
     }
     let db =
         PathBuf::from(std::env::var("NETPULSE_DB").unwrap_or_else(|_| "data/netpulse.db".into()));

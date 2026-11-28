@@ -55,7 +55,10 @@ async fn netpulse_request(
         "snmp_credentials" => {
             engine
                 .telemetry
-                .set_credentials(serde_json::from_value(p).map_err(|e| e.to_string())?)
+                .set_credentials(
+                    serde_json::from_value(p)
+                        .map_err(|_| "Invalid SNMP credential fields".to_string())?,
+                )
                 .await?;
             Ok(serde_json::json!(true))
         }

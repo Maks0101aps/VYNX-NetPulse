@@ -41,6 +41,7 @@ export const statusName = (s: string) =>
     starting: "Starting",
     listening: "Listening",
     error: "Error",
+    limited: "Limited",
     credentials_required: "Credentials required",
     not_present: "Not present",
     lower_layer_down: "Lower layer down",

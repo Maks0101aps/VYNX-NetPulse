@@ -279,3 +279,153 @@ fn options_template_reuse_cannot_decode_counters_as_a_flow() {
     assert!(decoded.records.is_empty());
     assert_eq!(decoded.unsupported, 1);
 }
+
+#[test]
+fn raw_sflow_headers_do_not_double_count_a_packet_with_an_ip_summary() {
+    let mut header = vec![0u8; 14 + 20 + 8];
+    header[12..14].copy_from_slice(&0x0800u16.to_be_bytes());
+    header[14] = 0x45;
+    header[16..18].copy_from_slice(&114u16.to_be_bytes());
+    header[23] = 17;
+    header[26..30].copy_from_slice(&[192, 0, 2, 9]);
+    header[30..34].copy_from_slice(&[198, 51, 100, 10]);
+    header[34..36].copy_from_slice(&53000u16.to_be_bytes());
+    header[36..38].copy_from_slice(&53u16.to_be_bytes());
+    let mut raw = words(&[1, 128, 0, header.len() as u32]);
+    raw.extend(header);
+    while !raw.len().is_multiple_of(4) {
+        raw.push(0);
+    }
+    let mut sample = words(&[1, 1, 100, 1000, 0, 1, 2, 2]);
+    sample.extend(words(&[1, raw.len() as u32]));
+    sample.extend(raw);
+    sample.extend(words(&[1001, 32, 128, 17]));
+    sample.extend([192, 0, 2, 9, 198, 51, 100, 10]);
+    sample.extend(words(&[53000, 53, 0, 0]));
+    let mut datagram = words(&[5, 1]);
+    datagram.extend([127, 0, 0, 1]);
+    datagram.extend(words(&[0, 1, 100, 1, 1, sample.len() as u32]));
+    datagram.extend(sample);
+    let decoded = Decoder::default()
+        .decode(&datagram, peer(3000), "sflow", 1)
+        .unwrap();
+    assert_eq!(decoded.records.len(), 1);
+    assert_eq!(decoded.records[0].dst_port, Some(53));
+    assert_eq!(decoded.records[0].bytes, 128);
+}
+
+#[test]
+fn older_template_messages_cannot_replace_newer_layouts() {
+    fn stamped(mut bytes: Vec<u8>, version: u16, time: u32, sequence: u32) -> Vec<u8> {
+        let at = if version == 9 { 8 } else { 4 };
+        bytes[at..at + 4].copy_from_slice(&time.to_be_bytes());
+        bytes[at + 4..at + 8].copy_from_slice(&sequence.to_be_bytes());
+        bytes
+    }
+    for version in [9, 10] {
+        let template_set = if version == 9 { 0 } else { 2 };
+        let mut decoder = Decoder::default();
+        let mut newer = template();
+        newer[4..6].copy_from_slice(&12u16.to_be_bytes());
+        newer[8..10].copy_from_slice(&8u16.to_be_bytes());
+        decoder
+            .decode(
+                &stamped(
+                    packet(version, 1, template_set, &newer),
+                    version,
+                    1700000001,
+                    2,
+                ),
+                peer(3001),
+                "router",
+                1,
+            )
+            .unwrap();
+        decoder
+            .decode(
+                &stamped(
+                    packet(version, 1, template_set, &template()),
+                    version,
+                    1700000000,
+                    0,
+                ),
+                peer(3001),
+                "router",
+                1,
+            )
+            .unwrap();
+        let decoded = decoder
+            .decode(
+                &stamped(packet(version, 1, 256, &data()), version, 1700000002, 3),
+                peer(3001),
+                "router",
+                1,
+            )
+            .unwrap();
+        assert_eq!(decoded.records[0].src, "198.51.100.2");
+        let old = decoder
+            .decode(
+                &stamped(packet(version, 1, 256, &data()), version, 1700000000, 0),
+                peer(3001),
+                "router",
+                1,
+            )
+            .unwrap();
+        assert!(old.records.is_empty());
+        assert_eq!(old.missing_templates, 1);
+    }
+}
+
+#[test]
+fn ipfix_ipv6_reduced_counters_and_variable_enterprise_fields_stay_aligned() {
+    let mut definition = vec![];
+    for field in [256u16, 6, 27, 16, 28, 16, 1, 2, 4, 1, 0x8001, 4] {
+        definition.extend(field.to_be_bytes());
+    }
+    definition.extend(9u32.to_be_bytes());
+    for field in [82u16, 65535] {
+        definition.extend(field.to_be_bytes());
+    }
+    let mut body = vec![];
+    body.extend(
+        "2001:db8::1"
+            .parse::<std::net::Ipv6Addr>()
+            .unwrap()
+            .octets(),
+    );
+    body.extend(
+        "2001:db8::2"
+            .parse::<std::net::Ipv6Addr>()
+            .unwrap()
+            .octets(),
+    );
+    body.extend(65500u16.to_be_bytes());
+    body.push(6);
+    body.extend(123456u32.to_be_bytes());
+    body.extend([3, b'a', b'b', b'c']);
+    while !body.len().is_multiple_of(4) {
+        body.push(0);
+    }
+    let mut decoder = Decoder::default();
+    decoder
+        .decode(&packet(10, 1, 2, &definition), peer(3002), "router", 1)
+        .unwrap();
+    let decoded = decoder
+        .decode(&packet(10, 1, 256, &body), peer(3002), "router", 1)
+        .unwrap();
+    assert_eq!(decoded.records.len(), 1);
+    assert_eq!(decoded.records[0].src, "2001:db8::1");
+    assert_eq!(decoded.records[0].bytes, 65500);
+    assert_eq!(decoded.records[0].protocol, Some(6));
+    // A total counter is not an interval delta and must not be accumulated as one.
+    definition[12..14].copy_from_slice(&85u16.to_be_bytes());
+    let mut other = Decoder::default();
+    other
+        .decode(&packet(10, 1, 2, &definition), peer(3003), "router", 1)
+        .unwrap();
+    let skipped = other
+        .decode(&packet(10, 1, 256, &body), peer(3003), "router", 1)
+        .unwrap();
+    assert!(skipped.records.is_empty());
+    assert_eq!(skipped.unsupported, 1);
+}

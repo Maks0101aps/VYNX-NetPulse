@@ -58,6 +58,7 @@ struct Template {
     fields: Vec<Field>,
     options: bool,
     updated: Instant,
+    stamp: (u32, u32),
 }
 #[derive(Hash, Eq, PartialEq, Clone)]
 struct Scope {
@@ -136,19 +137,20 @@ impl Decoder {
         let mut r = Reader::new(bytes);
         let version = r.u16()?;
         let length_or_count = r.u16()?;
-        let (uptime, export_time, domain) = if version == 9 {
+        let (uptime, export_time, sequence, domain) = if version == 9 {
             let uptime = r.u32()?;
             let time = r.u32()?;
-            r.u32()?;
-            (Some(uptime), time, r.u32()?)
+            let sequence = r.u32()?;
+            (Some(uptime), time, sequence, r.u32()?)
         } else {
             if length_or_count as usize != bytes.len() {
                 return Err("IPFIX length does not match UDP datagram");
             }
             let time = r.u32()?;
-            r.u32()?;
-            (None, time, r.u32()?)
+            let sequence = r.u32()?;
+            (None, time, sequence, r.u32()?)
         };
+        let stamp = (export_time, sequence);
         let scope = Scope {
             peer,
             domain,
@@ -229,6 +231,14 @@ impl Decoder {
                             enterprise,
                         });
                     }
+                    if source
+                        .templates
+                        .get(&template_id)
+                        .is_some_and(|t| older(stamp, t.stamp))
+                    {
+                        out.unsupported += 1;
+                        continue;
+                    }
                     if source.templates.len() >= 256 && !source.templates.contains_key(&template_id)
                     {
                         if let Some(key) = source
@@ -246,6 +256,7 @@ impl Decoder {
                             fields,
                             options: false,
                             updated: clock,
+                            stamp,
                         },
                     );
                 }
@@ -289,6 +300,14 @@ impl Decoder {
                             }
                         }
                     }
+                    if source
+                        .templates
+                        .get(&template_id)
+                        .is_some_and(|t| older(stamp, t.stamp))
+                    {
+                        out.unsupported += 1;
+                        continue;
+                    }
                     if source.templates.len() >= 256 && !source.templates.contains_key(&template_id)
                     {
                         if let Some(key) = source
@@ -306,6 +325,7 @@ impl Decoder {
                             fields: vec![],
                             options: true,
                             updated: clock,
+                            stamp,
                         },
                     );
                     out.unsupported += 1;
@@ -318,6 +338,10 @@ impl Decoder {
                     out.missing_templates += 1;
                     continue;
                 };
+                if older(stamp, template.stamp) {
+                    out.missing_templates += 1;
+                    continue;
+                }
                 if template.options {
                     out.unsupported += 1;
                     continue;
@@ -429,6 +453,12 @@ impl Decoder {
         }
         Ok(out)
     }
+}
+fn older((time, sequence): (u32, u32), (known_time, known_sequence): (u32, u32)) -> bool {
+    time < known_time
+        || (time == known_time
+            && sequence != known_sequence
+            && known_sequence.wrapping_sub(sequence) < 0x8000_0000)
 }
 fn unsigned(value: &[u8]) -> Option<u64> {
     if value.is_empty() || value.len() > 8 {

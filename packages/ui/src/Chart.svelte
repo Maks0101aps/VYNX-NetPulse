@@ -64,7 +64,10 @@
           y: {
             range: (_u, min, max) => [
               Math.min(0, min),
-              Math.max(latency||valueUnit==="bytes"?1:0.001, max * 1.15),
+              Math.max(
+                latency || valueUnit === "bytes" ? 1 : 0.001,
+                max * 1.15,
+              ),
             ],
           },
         },
@@ -86,7 +89,7 @@
               vals.map((v) =>
                 valueUnit === "bytes" && !latency
                   ? formatBytes(v)
-                  : `${v.toFixed(!latency&&valueUnit==="Mbps"&&Math.abs(v)<1?3:1)}${latency ? " ms" : ""}`,
+                  : `${v.toFixed(!latency && valueUnit === "Mbps" && Math.abs(v) < 1 ? 3 : 1)}${latency ? " ms" : ""}`,
               ),
           },
         ],
