@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 [dependencies]
+netpulse-telemetry.workspace = true
 netpulse-common.workspace = true
 netpulse-storage.workspace = true
 serde_json.workspace = true

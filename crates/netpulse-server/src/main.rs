@@ -98,6 +98,60 @@ async fn clear(State(e): State<Arc<Engine>>) -> ApiResult<bool> {
     e.clear_history().await.map_err(error)?;
     Ok(Json(true))
 }
+async fn telemetry_config(State(e): State<Arc<Engine>>) -> Json<TelemetryConfig> {
+    Json(e.telemetry.config().await)
+}
+async fn save_telemetry_config(
+    State(e): State<Arc<Engine>>,
+    Json(config): Json<TelemetryConfig>,
+) -> ApiResult<bool> {
+    e.telemetry.save_config(config).await.map_err(error)?;
+    Ok(Json(true))
+}
+async fn telemetry_status(State(e): State<Arc<Engine>>) -> Json<TelemetryStatus> {
+    Json(e.telemetry.status.read().await.clone())
+}
+async fn flow_analytics(
+    State(e): State<Arc<Engine>>,
+    Query(q): Query<FlowQuery>,
+) -> ApiResult<FlowAnalytics> {
+    q.validate().map_err(error)?;
+    Ok(Json(e.storage.flow_analytics(&q).await.map_err(error)?))
+}
+async fn router_history(
+    State(e): State<Arc<Engine>>,
+    Query(q): Query<RouterHistoryQuery>,
+) -> ApiResult<Vec<RouterSample>> {
+    q.validate().map_err(error)?;
+    Ok(Json(e.storage.router_history(&q).await.map_err(error)?))
+}
+async fn snmp_credentials(
+    State(e): State<Arc<Engine>>,
+    Json(input): Json<netpulse_core::telemetry::snmp::CredentialInput>,
+) -> ApiResult<bool> {
+    e.telemetry.set_credentials(input).await.map_err(error)?;
+    Ok(Json(true))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProfileId {
+    profile_id: String,
+}
+async fn forget_snmp(State(e): State<Arc<Engine>>, Json(p): Json<ProfileId>) -> ApiResult<bool> {
+    e.telemetry
+        .forget_credentials(&p.profile_id)
+        .await
+        .map_err(error)?;
+    Ok(Json(true))
+}
+async fn discover_snmp(
+    State(e): State<Arc<Engine>>,
+    Json(p): Json<ProfileId>,
+) -> ApiResult<Vec<DiscoveredInterface>> {
+    Ok(Json(
+        e.telemetry.discover(&p.profile_id).await.map_err(error)?,
+    ))
+}
 async fn stream(State(e): State<Arc<Engine>>, ws: WebSocketUpgrade) -> Response {
     let mut rx = e.updates.subscribe();
     ws.max_message_size(1024).on_upgrade(move |mut socket|async move{
@@ -180,6 +234,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/devices/name", put(rename))
         .route("/diagnostics", post(diagnose).get(diagnostic_history))
         .route("/stream", get(stream))
+        .route(
+            "/telemetry/config",
+            get(telemetry_config).put(save_telemetry_config),
+        )
+        .route("/telemetry/status", get(telemetry_status))
+        .route("/telemetry/flows", get(flow_analytics))
+        .route("/telemetry/router-history", get(router_history))
+        .route("/telemetry/snmp/credentials", put(snmp_credentials))
+        .route("/telemetry/snmp/forget", post(forget_snmp))
+        .route("/telemetry/snmp/interfaces", post(discover_snmp))
         .fallback(|| async {
             (
                 StatusCode::NOT_FOUND,

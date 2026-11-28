@@ -1,5 +1,6 @@
 mod collector;
 pub mod decoder;
+mod runtime;
 mod sflow;
 pub mod snmp;
 use netpulse_common::*;
@@ -10,16 +11,16 @@ use std::{
         atomic::{AtomicU64, Ordering},
         Arc,
     },
-    time::{Duration, Instant},
+    time::Duration,
 };
-use tokio::sync::{mpsc, watch, Mutex, RwLock};
-use tokio::task::JoinSet;
+use tokio::sync::{watch, Mutex, RwLock};
 
 pub struct Telemetry {
     pub storage: Storage,
     config: RwLock<TelemetryConfig>,
     pub status: RwLock<TelemetryStatus>,
-    secrets: Mutex<HashMap<String, snmp::Credentials>>,
+    secrets: Mutex<HashMap<String, (snmp::Credentials, u64)>>,
+    credential_revision: AtomicU64,
     changed: watch::Sender<u64>,
     shutdown: watch::Sender<bool>,
     write_guard: Mutex<()>,
@@ -40,6 +41,7 @@ impl Telemetry {
             config: RwLock::new(config),
             status: RwLock::new(TelemetryStatus::default()),
             secrets: Mutex::new(HashMap::new()),
+            credential_revision: AtomicU64::new(0),
             changed,
             shutdown,
             write_guard: Mutex::new(()),
@@ -89,10 +91,13 @@ impl Telemetry {
         {
             return Err("SNMP profile not found".into());
         }
-        self.secrets
-            .lock()
-            .await
-            .insert(input.profile_id, input.credentials);
+        self.secrets.lock().await.insert(
+            input.profile_id,
+            (
+                input.credentials,
+                self.credential_revision.fetch_add(1, Ordering::Relaxed),
+            ),
+        );
         self.changed.send_modify(|n| *n = n.wrapping_add(1));
         Ok(())
     }
@@ -120,7 +125,7 @@ impl Telemetry {
             .lock()
             .await
             .get(id)
-            .cloned()
+            .map(|(secret, _)| secret.clone())
             .ok_or("Enter SNMP credentials for this application session")?;
         tokio::time::timeout(Duration::from_secs(15), snmp::discover(&profile, &secret))
             .await
@@ -138,143 +143,7 @@ impl Telemetry {
         let _ = self.shutdown.send(true);
     }
     pub fn start(self: &Arc<Self>) -> tokio::task::JoinHandle<()> {
-        let this = self.clone();
-        let mut changed = self.changed.subscribe();
-        let mut shutdown = self.shutdown.subscribe();
-        tokio::spawn(async move {
-            loop {
-                let config = this.config().await;
-                let mut tasks = JoinSet::new();
-                *this.status.write().await = TelemetryStatus {
-                    collector: CollectorStatus {
-                        state: if config.collector.enabled {
-                            "starting"
-                        } else {
-                            "disabled"
-                        }
-                        .into(),
-                        exporters: config
-                            .collector
-                            .exporters
-                            .iter()
-                            .map(|e| ExporterStatus {
-                                id: e.id.clone(),
-                                ..Default::default()
-                            })
-                            .collect(),
-                        ..Default::default()
-                    },
-                    snmp: config
-                        .snmp
-                        .iter()
-                        .map(|p| SnmpStatus {
-                            id: p.id.clone(),
-                            state: if p.enabled {
-                                "credentials_required"
-                            } else {
-                                "disabled"
-                            }
-                            .into(),
-                            ..Default::default()
-                        })
-                        .collect(),
-                };
-                if config.collector.enabled {
-                    match tokio::net::UdpSocket::bind(config.collector.bind).await {
-                        Ok(socket) => {
-                            {
-                                let mut status = this.status.write().await;
-                                status.collector.state = "listening".into();
-                                status.collector.bind =
-                                    socket.local_addr().ok().map(|a| a.to_string());
-                                status.collector.started_at = Some(now());
-                            }
-                            let (tx, rx) = mpsc::channel(32);
-                            tasks.spawn(collector::receive(
-                                this.clone(),
-                                socket,
-                                config.collector,
-                                tx,
-                            ));
-                            tasks.spawn(collector::persist(this.clone(), rx));
-                        }
-                        Err(e) => {
-                            let mut s = this.status.write().await;
-                            s.collector.state = "error".into();
-                            s.collector.error = Some(format!("Cannot bind flow collector: {e}"));
-                        }
-                    }
-                }
-                for profile in config.snmp.into_iter().filter(|p| p.enabled) {
-                    let secret = this.secrets.lock().await.get(&profile.id).cloned();
-                    if let Some(secret) = secret {
-                        tasks.spawn(poll_profile(this.clone(), profile, secret));
-                    }
-                }
-                let stopping =
-                    tokio::select! {_=changed.changed()=>false,_=shutdown.changed()=>true};
-                tasks.abort_all();
-                while tasks.join_next().await.is_some() {}
-                if stopping {
-                    break;
-                }
-            }
-        })
-    }
-}
-async fn poll_profile(manager: Arc<Telemetry>, profile: SnmpProfile, secret: snmp::Credentials) {
-    let mut session = None;
-    let mut baseline: HashMap<u32, (RouterSample, Instant)> = HashMap::new();
-    loop {
-        let epoch = manager.history_epoch.load(Ordering::Relaxed);
-        let result = async {
-            if session.is_none() {
-                session = Some(snmp::connect(&profile, &secret).await?);
-            }
-            snmp::poll(session.as_mut().unwrap(), &profile).await
-        }
-        .await;
-        match result {
-            Ok(mut samples) => {
-                let clock = Instant::now();
-                for s in &mut samples {
-                    if let Some((previous, at)) = baseline.get(&s.if_index) {
-                        let elapsed = clock.duration_since(*at).as_secs_f64();
-                        if elapsed < profile.interval_secs as f64 * 3.0 {
-                            snmp::apply_rates(s, previous, elapsed);
-                        }
-                    }
-                    baseline.insert(s.if_index, (s.clone(), clock));
-                }
-                let _guard = manager.write_guard.lock().await;
-                if epoch == manager.history_epoch.load(Ordering::Relaxed) {
-                    let stored = manager.storage.insert_router_samples(&samples).await;
-                    let mut status = manager.status.write().await;
-                    if let Some(s) = status.snmp.iter_mut().find(|s| s.id == profile.id) {
-                        s.last_success = Some(now());
-                        s.state = if stored.is_ok() { "online" } else { "error" }.into();
-                        s.error = stored
-                            .err()
-                            .map(|e| format!("SNMP history storage failed: {e}"));
-                        s.interfaces = samples;
-                    }
-                }
-            }
-            Err(e) => {
-                session = None;
-                baseline.clear();
-                let mut status = manager.status.write().await;
-                if let Some(s) = status.snmp.iter_mut().find(|s| s.id == profile.id) {
-                    s.state = "error".into();
-                    s.error = Some(e);
-                    for i in &mut s.interfaces {
-                        i.download = None;
-                        i.upload = None;
-                    }
-                }
-            }
-        }
-        tokio::time::sleep(Duration::from_secs(profile.interval_secs)).await;
+        runtime::start(self.clone())
     }
 }
 #[cfg(test)]

@@ -157,6 +157,8 @@ pub async fn poll(
         .collect())
 }
 pub fn apply_rates(current: &mut RouterSample, previous: &RouterSample, elapsed: f64) {
+    current.download = None;
+    current.upload = None;
     let continuous = current
         .uptime_ticks
         .zip(previous.uptime_ticks)

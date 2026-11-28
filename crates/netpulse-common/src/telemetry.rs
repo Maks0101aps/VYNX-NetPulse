@@ -203,6 +203,7 @@ pub struct RouterSample {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct SnmpStatus {
     pub id: String,
+    pub credentials_available: bool,
     pub state: String,
     pub last_success: Option<i64>,
     pub error: Option<String>,

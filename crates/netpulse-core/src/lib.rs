@@ -1,3 +1,4 @@
+pub use netpulse_telemetry as telemetry;
 pub mod diagnostics;
 mod platform;
 use netpulse_common::*;
@@ -13,6 +14,7 @@ use tokio::sync::{broadcast, Mutex, RwLock};
 
 pub struct Engine {
     pub storage: Storage,
+    pub telemetry: Arc<telemetry::Telemetry>,
     pub settings: RwLock<Settings>,
     pub snapshot: RwLock<Snapshot>,
     pub updates: broadcast::Sender<Snapshot>,
@@ -44,7 +46,9 @@ impl Engine {
             .map_err(|e| e.to_string())?;
         let (updates, _) = broadcast::channel(4);
         let (shutdown, _) = tokio::sync::watch::channel(false);
+        let telemetry = telemetry::Telemetry::open(storage.clone()).await?;
         Ok(Arc::new(Self {
+            telemetry,
             storage,
             settings: RwLock::new(settings),
             snapshot: RwLock::new(Snapshot {
@@ -60,12 +64,14 @@ impl Engine {
         }))
     }
     pub fn stop(&self) {
+        self.telemetry.stop();
         let _ = self.shutdown.send(true);
     }
     pub fn start(self: &Arc<Self>) -> tokio::task::JoinHandle<()> {
         let this = self.clone();
         let mut shutdown = this.shutdown.subscribe();
         tokio::spawn(async move {
+            let telemetry_task = this.telemetry.start();
             let inventory_engine = this.clone();
             let mut inventory_shutdown = this.shutdown.subscribe();
             let inventory = tokio::spawn(async move {
@@ -236,6 +242,8 @@ impl Engine {
                 s.events = events;
                 let _ = this.updates.send(s.clone());
             }
+            this.telemetry.stop();
+            let _ = telemetry_task.await;
             inventory.abort();
             let _ = inventory.await;
         })
@@ -337,10 +345,7 @@ impl Engine {
     }
     pub async fn clear_history(&self) -> Result<(), String> {
         let _guard = self.write_lock.lock().await;
-        self.storage
-            .clear_history()
-            .await
-            .map_err(|e| e.to_string())?;
+        self.telemetry.clear_history().await?;
         let mut s = self.snapshot.write().await;
         s.events.clear();
         s.diagnostic = None;

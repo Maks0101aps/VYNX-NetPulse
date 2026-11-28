@@ -17,6 +17,59 @@ async fn netpulse_request(
     let p = payload.unwrap_or(serde_json::Value::Null);
     let text = |key: &str| p[key].as_str().unwrap_or("").to_string();
     match action.as_str() {
+        "telemetry_config" => Ok(serde_json::to_value(engine.telemetry.config().await).unwrap()),
+        "save_telemetry_config" => {
+            engine
+                .telemetry
+                .save_config(serde_json::from_value(p).map_err(|e| e.to_string())?)
+                .await?;
+            Ok(serde_json::json!(true))
+        }
+        "telemetry_status" => {
+            Ok(serde_json::to_value(engine.telemetry.status.read().await.clone()).unwrap())
+        }
+        "flow_analytics" => {
+            let q: FlowQuery = serde_json::from_value(p).map_err(|e| e.to_string())?;
+            q.validate()?;
+            Ok(serde_json::to_value(
+                engine
+                    .storage
+                    .flow_analytics(&q)
+                    .await
+                    .map_err(|e| e.to_string())?,
+            )
+            .unwrap())
+        }
+        "router_history" => {
+            let q: RouterHistoryQuery = serde_json::from_value(p).map_err(|e| e.to_string())?;
+            q.validate()?;
+            Ok(serde_json::to_value(
+                engine
+                    .storage
+                    .router_history(&q)
+                    .await
+                    .map_err(|e| e.to_string())?,
+            )
+            .unwrap())
+        }
+        "snmp_credentials" => {
+            engine
+                .telemetry
+                .set_credentials(serde_json::from_value(p).map_err(|e| e.to_string())?)
+                .await?;
+            Ok(serde_json::json!(true))
+        }
+        "snmp_forget" => {
+            engine
+                .telemetry
+                .forget_credentials(&text("profile_id"))
+                .await?;
+            Ok(serde_json::json!(true))
+        }
+        "snmp_discover" => Ok(serde_json::to_value(
+            engine.telemetry.discover(&text("profile_id")).await?,
+        )
+        .unwrap()),
         "snapshot" => Ok(serde_json::to_value(engine.snapshot.read().await.clone()).unwrap()),
         "settings" => Ok(serde_json::to_value(engine.settings.read().await.clone()).unwrap()),
         "save_settings" => {

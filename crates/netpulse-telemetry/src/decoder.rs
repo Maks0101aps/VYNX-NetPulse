@@ -56,6 +56,7 @@ struct Field {
 }
 struct Template {
     fields: Vec<Field>,
+    options: bool,
     updated: Instant,
 }
 #[derive(Hash, Eq, PartialEq, Clone)]
@@ -243,6 +244,7 @@ impl Decoder {
                         template_id,
                         Template {
                             fields,
+                            options: false,
                             updated: clock,
                         },
                     );
@@ -251,12 +253,75 @@ impl Decoder {
                     return Err("Invalid template padding");
                 }
             } else if (version == 9 && id == 1) || (version == 10 && id == 3) {
-                out.unsupported += 1;
+                let mut options = Reader::new(set);
+                while options.remaining() >= 6 {
+                    let template_id = options.u16()?;
+                    let first = options.u16()? as usize;
+                    let second = options.u16()? as usize;
+                    if template_id < 256 {
+                        return Err("Invalid options template ID");
+                    }
+                    if version == 9 {
+                        if first == 0
+                            || !first.is_multiple_of(4)
+                            || !second.is_multiple_of(4)
+                            || (first + second) / 4 > 128
+                        {
+                            return Err("Invalid v9 options template");
+                        }
+                        for _ in 0..(first + second) / 4 {
+                            options.u16()?;
+                            if options.u16()? == 0 {
+                                return Err("Zero-length options field");
+                            }
+                        }
+                    } else {
+                        if first == 0 || first > 128 || second == 0 || second > first {
+                            return Err("Invalid IPFIX options template");
+                        }
+                        for _ in 0..first {
+                            let field = options.u16()?;
+                            if options.u16()? == 0 {
+                                return Err("Zero-length options field");
+                            }
+                            if field & 0x8000 != 0 {
+                                options.u32()?;
+                            }
+                        }
+                    }
+                    if source.templates.len() >= 256 && !source.templates.contains_key(&template_id)
+                    {
+                        if let Some(key) = source
+                            .templates
+                            .iter()
+                            .min_by_key(|(_, v)| v.updated)
+                            .map(|(k, _)| *k)
+                        {
+                            source.templates.remove(&key);
+                        }
+                    }
+                    source.templates.insert(
+                        template_id,
+                        Template {
+                            fields: vec![],
+                            options: true,
+                            updated: clock,
+                        },
+                    );
+                    out.unsupported += 1;
+                }
+                if !options.padding() {
+                    return Err("Invalid options template padding");
+                }
             } else if id >= 256 {
                 let Some(template) = source.templates.get(&id) else {
                     out.missing_templates += 1;
                     continue;
                 };
+                if template.options {
+                    out.unsupported += 1;
+                    continue;
+                }
                 let min_len: usize = template
                     .fields
                     .iter()

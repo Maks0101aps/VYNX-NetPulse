@@ -213,6 +213,36 @@ async fn collector_enforces_allowlist_deduplication_and_releases_socket() {
             .records,
         1
     );
+    config.snmp.push(SnmpProfile {
+        id: "snmp".into(),
+        name: "Disabled local SNMP test".into(),
+        username: "test".into(),
+        ..Default::default()
+    });
+    manager.save_config(config.clone()).await.unwrap();
+    manager
+        .set_credentials(super::snmp::CredentialInput {
+            profile_id: "snmp".into(),
+            credentials: super::snmp::Credentials {
+                auth_password: "TestAuthPassword".into(),
+                privacy_password: "TestPrivPassword".into(),
+            },
+        })
+        .await
+        .unwrap();
+    wait(&manager, |s| {
+        s.snmp.first().is_some_and(|p| p.credentials_available)
+    })
+    .await;
+    assert_eq!(
+        manager.status.read().await.collector.exporters[0].records,
+        1,
+        "Unrelated SNMP edits must preserve the collector session"
+    );
+    assert_eq!(
+        manager.status.read().await.collector.exporters[0].duplicates,
+        1
+    );
     manager.clear_history().await.unwrap();
     assert_eq!(
         db.flow_analytics(&FlowQuery::default())
@@ -228,4 +258,24 @@ async fn collector_enforces_allowlist_deduplication_and_releases_socket() {
     let _rebound = UdpSocket::bind(bind).await.unwrap();
     manager.stop();
     task.await.unwrap();
+}
+
+#[test]
+fn options_template_reuse_cannot_decode_counters_as_a_flow() {
+    let mut decoder = Decoder::default();
+    decoder
+        .decode(&packet(10, 1, 2, &template()), peer(3000), "router", 1)
+        .unwrap();
+    let mut options = vec![];
+    for field in [256u16, 1, 1, 8, 4] {
+        options.extend(field.to_be_bytes());
+    }
+    decoder
+        .decode(&packet(10, 1, 3, &options), peer(3000), "router", 1)
+        .unwrap();
+    let decoded = decoder
+        .decode(&packet(10, 1, 256, &data()), peer(3000), "router", 1)
+        .unwrap();
+    assert!(decoded.records.is_empty());
+    assert_eq!(decoded.unsupported, 1);
 }

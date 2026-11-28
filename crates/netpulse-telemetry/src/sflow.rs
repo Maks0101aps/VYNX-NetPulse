@@ -112,10 +112,16 @@ fn raw_header(data: &[u8], f: &mut FlowRecord) -> Result<bool> {
     let mut r = Reader::new(data);
     let protocol = r.u32()?;
     f.bytes = r.u32()? as u64;
-    r.u32()?;
+    let stripped = r.u32()? as u64;
     let length = r.u32()? as usize;
     let header = r.padded(length)?;
-    if f.bytes == 0 || f.bytes > 1_048_576 || length > 65535 {
+    if f.bytes == 0
+        || f.bytes > 1_048_576
+        || length > 65535
+        || stripped > f.bytes
+        || length as u64 > f.bytes - stripped
+        || r.remaining() != 0
+    {
         return Err("Invalid sampled frame length");
     }
     let (kind, offset) = match protocol {

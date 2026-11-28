@@ -108,7 +108,12 @@ impl Storage {
             .filter_map(|s| serde_json::from_str(s).ok())
             .collect())
     }
-    async fn flow_totals(connection:&mut sqlx::SqliteConnection, q: &FlowQuery, from: i64, to: i64) -> Result<FlowTotals> {
+    async fn flow_totals(
+        connection: &mut sqlx::SqliteConnection,
+        q: &FlowQuery,
+        from: i64,
+        to: i64,
+    ) -> Result<FlowTotals> {
         let mut b=QueryBuilder::<Sqlite>::new(format!("SELECT COUNT(*) AS records,{REPORTED} AS reported_bytes,{ESTIMATED} AS estimated_sample_bytes,COALESCE(SUM(CASE WHEN measurement='sample' THEN 1 ELSE 0 END),0) AS sample_records,COALESCE(SUM(CASE WHEN sampling_rate IS NULL THEN 1 ELSE 0 END),0) AS sampling_unknown FROM flows"));
         filter(&mut b, q, from, to);
         let r = b.build().fetch_one(connection).await?;
@@ -121,11 +126,11 @@ impl Storage {
         })
     }
     pub async fn flow_analytics(&self, q: &FlowQuery) -> Result<FlowAnalytics> {
-        let mut tx=self.pool.begin().await?;
+        let mut tx = self.pool.begin().await?;
         let to = now() + 1;
         let from = to - q.seconds;
-        let current = Self::flow_totals(&mut tx,q, from, to).await?;
-        let previous = Self::flow_totals(&mut tx,q, from - q.seconds, from).await?;
+        let current = Self::flow_totals(&mut tx, q, from, to).await?;
+        let previous = Self::flow_totals(&mut tx, q, from - q.seconds, from).await?;
         let bucket = (q.seconds + 119) / 120;
         let mut b=QueryBuilder::<Sqlite>::new(format!("SELECT (timestamp/{bucket})*{bucket} AS timestamp,{REPORTED} AS reported_bytes,{ESTIMATED} AS estimated_sample_bytes FROM flows"));
         filter(&mut b, q, from, to);
