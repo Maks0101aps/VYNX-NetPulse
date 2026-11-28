@@ -2673,6 +2673,7 @@ name = "netpulse-agent"
 version = "0.3.0-dev.2"
 dependencies = [
  "netpulse-common",
+ "netpulse-docker",
  "reqwest 0.12.28",
  "serde_json",
  "sysinfo",
@@ -2696,6 +2697,7 @@ dependencies = [
  "getrandom 0.2.17",
  "hex",
  "netpulse-common",
+ "netpulse-docker",
  "netpulse-storage",
  "netpulse-telemetry",
  "reqwest 0.12.28",
@@ -2717,6 +2719,16 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-notification",
+ "tokio",
+]
+
+[[package]]
+name = "netpulse-docker"
+version = "0.3.0-dev.2"
+dependencies = [
+ "netpulse-common",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 

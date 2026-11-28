@@ -34,6 +34,27 @@ async fn settings(State(e): State<Arc<Engine>>) -> Json<Settings> {
 async fn host_status(State(e): State<Arc<Engine>>) -> Json<HostStatus> {
     Json(e.host.read().await.clone())
 }
+async fn docker_status(State(e): State<Arc<Engine>>) -> Json<DockerStatus> {
+    Json(e.docker_status().await)
+}
+async fn docker_config(State(e): State<Arc<Engine>>) -> Json<DockerConfig> {
+    Json(e.docker_config().await)
+}
+async fn save_docker_config(
+    State(e): State<Arc<Engine>>,
+    payload: Result<Json<DockerConfig>, axum::extract::rejection::JsonRejection>,
+) -> ApiResult<DockerConfig> {
+    let Json(cfg) = payload.map_err(|err| error(err.body_text()))?;
+    Ok(Json(e.save_docker_config(cfg).await.map_err(error)?))
+}
+async fn container_history(
+    State(e): State<Arc<Engine>>,
+    query: Result<Query<ContainerHistoryQuery>, axum::extract::rejection::QueryRejection>,
+) -> ApiResult<Vec<ContainerHistoryPoint>> {
+    let Query(q) = query.map_err(|err| error(err.body_text()))?;
+    q.validate().map_err(error)?;
+    Ok(Json(e.storage.container_history(&q).await.map_err(error)?))
+}
 async fn agent_status(State(e): State<Arc<Engine>>) -> Json<AgentStatus> {
     Json(e.agent_status().await)
 }
@@ -351,6 +372,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             post(agent_ingest).layer(DefaultBodyLimit::max(65536)),
         )
         .route("/infrastructure/host", get(host_status))
+        .route("/docker", get(docker_status))
+        .route("/docker/config", get(docker_config).put(save_docker_config))
+        .route("/docker/history", get(container_history))
         .route("/alerts", get(alert_status))
         .route("/alerts/rules", put(save_alert_rules))
         .route("/alerts/history", get(alert_history))

@@ -1,5 +1,6 @@
 mod agents;
 mod alerts;
+mod docker;
 mod infrastructure;
 mod telemetry;
 use netpulse_common::*;
@@ -28,7 +29,7 @@ impl Storage {
         let schema: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&pool)
             .await?;
-        if schema > 5 {
+        if schema > 6 {
             return Err(sqlx::Error::Protocol(
                 "This database was created by a newer NetPulse version".into(),
             ));
@@ -39,6 +40,7 @@ impl Storage {
         storage.init_infrastructure().await?;
         storage.init_alerts().await?;
         storage.init_agents().await?;
+        storage.init_docker().await?;
         Ok(storage)
     }
     pub async fn settings(&self) -> Result<Settings> {
@@ -134,6 +136,10 @@ impl Storage {
     }
     pub async fn cleanup(&self, days: i64) -> Result<()> {
         let mut tx = self.pool.begin().await?;
+        sqlx::query("DELETE FROM container_samples WHERE timestamp < ?")
+            .bind(now() - days * 86400)
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM agent_samples WHERE timestamp < ?")
             .bind(now() - days * 86400)
             .execute(&mut *tx)
@@ -178,6 +184,9 @@ impl Storage {
     }
     pub async fn clear_history(&self) -> Result<()> {
         let mut tx = self.pool.begin().await?;
+        sqlx::query("DELETE FROM container_samples")
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM agent_samples")
             .execute(&mut *tx)
             .await?;

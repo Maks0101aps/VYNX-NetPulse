@@ -44,6 +44,26 @@ async fn netpulse_request(
             )
             .unwrap())
         }
+        "docker_status" => Ok(serde_json::to_value(engine.docker_status().await).unwrap()),
+        "docker_config" => Ok(serde_json::to_value(engine.docker_config().await).unwrap()),
+        "save_docker_config" => Ok(serde_json::to_value(
+            engine
+                .save_docker_config(serde_json::from_value(p).map_err(|e| e.to_string())?)
+                .await?,
+        )
+        .unwrap()),
+        "container_history" => {
+            let q: ContainerHistoryQuery = serde_json::from_value(p).map_err(|e| e.to_string())?;
+            q.validate()?;
+            Ok(serde_json::to_value(
+                engine
+                    .storage
+                    .container_history(&q)
+                    .await
+                    .map_err(|e| e.to_string())?,
+            )
+            .unwrap())
+        }
         "alert_status" => Ok(serde_json::to_value(engine.alert_status().await).unwrap()),
         "save_alert_rules" => {
             engine

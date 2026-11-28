@@ -12,6 +12,7 @@ struct Config {
     token: String,
     interval_secs: u64,
     ca_cert: Option<PathBuf>,
+    docker: bool,
     once: bool,
 }
 
@@ -27,6 +28,9 @@ fn parse_args() -> Result<Option<Config>, String> {
         .ok()
         .filter(|v| !v.is_empty())
         .map(PathBuf::from);
+    let mut docker = std::env::var("NETPULSE_AGENT_DOCKER")
+        .ok()
+        .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
     let mut once = false;
 
     let mut args = std::env::args().skip(1);
@@ -40,6 +44,7 @@ fn parse_args() -> Result<Option<Config>, String> {
                      --id <ID>            Registered agent ID (or NETPULSE_AGENT_ID)\n  \
                      --token <TOKEN>      Bearer token (or NETPULSE_AGENT_TOKEN)\n  \
                      --interval <SECS>    Reporting interval 5-300s (default: 5)\n  \
+                     --docker             Collect local Docker container stats (or NETPULSE_AGENT_DOCKER=1)\n  \
                      --ca-cert <PATH>     Optional PEM CA certificate for HTTPS servers\n  \
                      --once               Collect one reading, push once, and exit\n  \
                      -V, --version        Print version"
@@ -64,6 +69,7 @@ fn parse_args() -> Result<Option<Config>, String> {
                     args.next().ok_or("Missing value for --ca-cert")?,
                 ));
             }
+            "--docker" => docker = true,
             "--once" => once = true,
             other => return Err(format!("Unknown argument: {other}")),
         }
@@ -91,6 +97,7 @@ fn parse_args() -> Result<Option<Config>, String> {
         token,
         interval_secs,
         ca_cert,
+        docker,
         once,
     }))
 }
@@ -231,6 +238,7 @@ impl AgentSampler {
                 disks_truncated: self.disks.list().len() > 128,
             },
             interfaces,
+            containers: None,
         }
     }
 }
@@ -285,7 +293,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tokio::time::sleep(Duration::from_millis(500)).await;
 
     if cfg.once {
-        let report = sampler.collect(&cfg.agent_id);
+        let mut report = sampler.collect(&cfg.agent_id);
+        if cfg.docker {
+            report.containers = Some(netpulse_docker::collect_docker_status(None).await);
+        }
         send_report(&client, &cfg, &report).await?;
         tracing::info!(agent = %cfg.agent_id, "Sent single agent report");
         return Ok(());
@@ -295,6 +306,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         agent = %cfg.agent_id,
         server = %cfg.server,
         interval = cfg.interval_secs,
+        docker = cfg.docker,
         "VYNX NetPulse Agent started"
     );
 
@@ -302,7 +314,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tokio::pin!(shutdown);
 
     loop {
-        let report = sampler.collect(&cfg.agent_id);
+        let mut report = sampler.collect(&cfg.agent_id);
+        if cfg.docker {
+            report.containers = Some(netpulse_docker::collect_docker_status(None).await);
+        }
         if let Err(err) = send_report(&client, &cfg, &report).await {
             tracing::warn!(%err, "Failed to deliver agent report");
         }

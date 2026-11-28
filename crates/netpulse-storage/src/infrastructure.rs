@@ -59,7 +59,7 @@ mod tests {
         };
         db.save_settings(&preferences).await.unwrap();
         // Reproduce schema 2 by removing only the newly added tables.
-        sqlx::raw_sql("DROP TABLE host_samples; DROP TABLE alert_config; DROP TABLE alert_events; DROP TABLE agent_config; DROP TABLE agent_samples; PRAGMA user_version=2;")
+        sqlx::raw_sql("DROP TABLE host_samples; DROP TABLE alert_config; DROP TABLE alert_events; DROP TABLE agent_config; DROP TABLE agent_samples; DROP TABLE docker_config; DROP TABLE container_samples; PRAGMA user_version=2;")
             .execute(&db.pool)
             .await
             .unwrap();
@@ -75,7 +75,7 @@ mod tests {
             .fetch_one(&upgraded.pool)
             .await
             .unwrap();
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
         sqlx::query("PRAGMA user_version=99")
             .execute(&upgraded.pool)
             .await

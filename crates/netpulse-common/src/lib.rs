@@ -1,8 +1,10 @@
 mod agents;
 mod alerts;
+mod docker;
 mod infrastructure;
 pub use agents::*;
 pub use alerts::*;
+pub use docker::*;
 mod telemetry;
 pub use infrastructure::*;
 use serde::{Deserialize, Serialize};

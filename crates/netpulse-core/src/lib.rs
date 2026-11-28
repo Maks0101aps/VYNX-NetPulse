@@ -2,6 +2,7 @@ pub use netpulse_telemetry as telemetry;
 pub mod agents;
 mod alerts;
 pub mod diagnostics;
+mod docker;
 mod infrastructure;
 mod platform;
 use netpulse_common::*;
@@ -19,6 +20,7 @@ pub struct Engine {
     pub(crate) agents: Mutex<agents::Agents>,
     alerts: Mutex<alerts::Alerts>,
     pub alert_notifications: broadcast::Sender<AlertEvent>,
+    pub(crate) docker: docker::DockerState,
     pub host: RwLock<HostStatus>,
     host_epoch: std::sync::atomic::AtomicU64,
     pub storage: Storage,
@@ -56,12 +58,15 @@ impl Engine {
         let (shutdown, _) = tokio::sync::watch::channel(false);
         let telemetry = telemetry::Telemetry::open(storage.clone()).await?;
         let agents = agents::Agents::new(storage.agent_config().await.map_err(|e| e.to_string())?);
+        let docker =
+            docker::DockerState::new(storage.docker_config().await.map_err(|e| e.to_string())?);
         let alerts = alerts::Alerts::new(storage.alert_rules().await.map_err(|e| e.to_string())?);
         let (alert_notifications, _) = broadcast::channel(64);
         Ok(Arc::new(Self {
             agents: Mutex::new(agents),
             alerts: Mutex::new(alerts),
             alert_notifications,
+            docker,
             host: RwLock::new(HostStatus::default()),
             host_epoch: std::sync::atomic::AtomicU64::new(0),
             telemetry,
@@ -90,6 +95,7 @@ impl Engine {
             this.start_agents().await;
             let telemetry_task = this.telemetry.start();
             let host_task = tokio::spawn(infrastructure::run(this.clone()));
+            let docker_task = tokio::spawn(docker::run(this.clone()));
             let inventory_engine = this.clone();
             let mut inventory_shutdown = this.shutdown.subscribe();
             let inventory = tokio::spawn(async move {
@@ -264,6 +270,7 @@ impl Engine {
             this.telemetry.stop();
             let _ = telemetry_task.await;
             let _ = host_task.await;
+            let _ = docker_task.await;
             inventory.abort();
             let _ = inventory.await;
         })

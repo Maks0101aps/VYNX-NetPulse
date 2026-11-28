@@ -25,6 +25,7 @@ struct AgentRuntime {
     reports_received: u64,
     host: Option<HostSample>,
     interfaces: Vec<AgentInterfaceSummary>,
+    containers: Option<DockerStatus>,
     error: Option<String>,
 }
 
@@ -258,6 +259,7 @@ impl Engine {
                     reports_received: rt.reports_received,
                     host: rt.host,
                     interfaces: rt.interfaces,
+                    containers: rt.containers,
                     error: rt.error,
                 }
             })
@@ -446,6 +448,7 @@ impl Engine {
         rt.reports_received = rt.reports_received.saturating_add(1);
         rt.host = Some(report.host);
         rt.interfaces = report.interfaces;
+        rt.containers = report.containers;
         rt.error = persist_err;
         Ok(())
     }
@@ -484,6 +487,7 @@ mod tests {
                 download: Some(100.0),
                 upload: Some(50.0),
             }],
+            containers: None,
         }
     }
 

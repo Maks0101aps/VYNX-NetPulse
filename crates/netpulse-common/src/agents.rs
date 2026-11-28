@@ -1,4 +1,4 @@
-use crate::HostSample;
+use crate::{DockerStatus, HostSample};
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, SocketAddr};
 
@@ -168,6 +168,8 @@ pub struct AgentReport {
     pub host: HostSample,
     #[serde(default)]
     pub interfaces: Vec<AgentInterfaceSummary>,
+    #[serde(default)]
+    pub containers: Option<DockerStatus>,
 }
 
 fn clean_opt_text(s: &Option<String>, max_len: usize) -> bool {
@@ -204,7 +206,13 @@ pub fn validate_agent_report(report: &AgentReport) -> Result<(), String> {
             return Err("Invalid agent swap metrics".into());
         }
     }
-    if report.host.disks.len() > 128 || report.interfaces.len() > 128 {
+    if report.host.disks.len() > 128
+        || report.interfaces.len() > 128
+        || report
+            .containers
+            .as_ref()
+            .is_some_and(|c| c.containers.len() > 128)
+    {
         return Err("Agent report exceeds bounded item limits".into());
     }
     for d in &report.host.disks {
@@ -255,6 +263,7 @@ pub struct AgentNodeStatus {
     pub reports_received: u64,
     pub host: Option<HostSample>,
     pub interfaces: Vec<AgentInterfaceSummary>,
+    pub containers: Option<DockerStatus>,
     pub error: Option<String>,
 }
 
@@ -337,6 +346,7 @@ mod tests {
                 disks_truncated: false,
             },
             interfaces: vec![],
+            containers: None,
         };
         assert!(validate_agent_report(&report).is_ok());
 

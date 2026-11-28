@@ -12,6 +12,7 @@ license = "Apache-2.0"
 netpulse-telemetry = { path = "crates/netpulse-telemetry" }
 netpulse-common = { path = "crates/netpulse-common" }
 netpulse-core = { path = "crates/netpulse-core" }
+netpulse-docker = { path = "crates/netpulse-docker" }
 netpulse-storage = { path = "crates/netpulse-storage" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
