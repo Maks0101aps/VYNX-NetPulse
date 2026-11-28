@@ -1,0 +1,29 @@
+export interface Interface { name:string;kind:string;addresses:string[];mac:string|null;status:string;received:number;transmitted:number;download:number|null;upload:number|null;session_received:number;session_transmitted:number }
+export interface Device {ip:string;interface:string;mac:string|null;name:string|null;kind:string|null;manufacturer:string|null;status:string;first_seen:number;last_seen:number;source:string}
+export interface Sample {timestamp:number;interface:string;download:number|null;upload:number|null;latency:number|null;packet_loss:number|null;received:number;transmitted:number}
+export interface NetworkEvent {timestamp:number;kind:string;message:string}
+export interface Settings {theme:'dark'|'light'|'system';language:'en'|'uk';interface:string|null;interval_secs:number;retention_days:number;desktop_notifications:boolean}
+export interface Diagnostic {target:string;timestamp:number;latency:number|null;jitter:number|null;packet_loss:number|null;checks:{name:string;status:string;detail:string;duration_ms:number}[]}
+export interface Snapshot {timestamp:number;uptime_secs:number;interfaces:Interface[];devices:Device[];gateway:string|null;gateway_interface:string|null;wireless:{status:string;ssid:string|null;signal_dbm:number|null;frequency_mhz:number|null;channel:number|null;link_mbps:number|null;detail:string};events:NetworkEvent[];diagnostic:Diagnostic|null;limitations:string[]}
+export const desktop = '__TAURI_INTERNALS__' in window;
+export const defaultSettings:Settings={theme:'dark',language:'en',interface:null,interval_secs:1,retention_days:7,desktop_notifications:false};
+const routes:Record<string,[string,string]>={snapshot:['GET','snapshot'],settings:['GET','settings'],save_settings:['PUT','settings'],history:['GET','history'],refresh:['POST','devices/refresh'],rename:['PUT','devices/name'],diagnose:['POST','diagnostics'],clear:['DELETE','history']};
+export async function request<T>(action:string,payload?:unknown):Promise<T>{
+    if(desktop){const {invoke}=await import('@tauri-apps/api/core');return invoke<T>('netpulse_request',{action,payload});}
+    const [method,path]=routes[action];
+    const query=method==='GET'&&payload?'?'+new URLSearchParams(Object.entries(payload).map(([k,v])=>[k,String(v)])):'';
+    const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),action==='diagnose'?60000:15000);
+    try {
+        const response=await fetch('/api/'+path+query,{method,headers:method==='GET'?{}:{'Content-Type':'application/json'},body:method==='GET'?undefined:JSON.stringify(payload??{}),signal:controller.signal});
+        if(!response.ok){let message=`Request failed (${response.status})`;try{const body=await response.json();message=body.error??message;}catch{}throw new Error(message);}
+        return await response.json() as T;
+    }finally{clearTimeout(timer);}
+}
+export function subscribe(onData:(s:Snapshot)=>void,onStatus:(connected:boolean)=>void):()=>void{
+    let stopped=false;let socket:WebSocket|undefined;let timer:ReturnType<typeof setTimeout>|undefined;let unlisten:(()=>void)|undefined;
+    if(desktop){import('@tauri-apps/api/event').then(async({listen})=>{const off=await listen<Snapshot>('netpulse:snapshot',e=>{onStatus(true);onData(e.payload)});if(stopped)off();else unlisten=off;}).catch(()=>onStatus(false));}
+    else {
+        const connect=()=>{if(stopped)return;socket=new WebSocket(`${location.protocol==='https:'?'wss:':'ws:'}//${location.host}/api/stream`);socket.onopen=()=>onStatus(true);socket.onmessage=e=>{try{onData(JSON.parse(e.data))}catch{onStatus(false)}};socket.onclose=()=>{onStatus(false);if(!stopped)timer=setTimeout(connect,2500)};socket.onerror=()=>socket?.close();};connect();
+    }
+    return()=>{stopped=true;if(timer)clearTimeout(timer);socket?.close();unlisten?.();};
+}

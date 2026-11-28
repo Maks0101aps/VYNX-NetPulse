@@ -1,0 +1,46 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+use netpulse_core::Engine;
+use netpulse_common::*;
+use std::sync::Arc;
+use tauri::{Manager,Emitter,menu::{Menu,MenuItem},tray::TrayIconBuilder};
+use tauri_plugin_notification::NotificationExt;
+#[tauri::command]
+async fn netpulse_request(engine:tauri::State<'_,Arc<Engine>>,action:String,payload:Option<serde_json::Value>)->Result<serde_json::Value,String>{
+    let p=payload.unwrap_or(serde_json::Value::Null);
+    let text=|key:&str|p[key].as_str().unwrap_or("").to_string();
+    match action.as_str(){
+        "snapshot"=>Ok(serde_json::to_value(engine.snapshot.read().await.clone()).unwrap()),
+        "settings"=>Ok(serde_json::to_value(engine.settings.read().await.clone()).unwrap()),
+        "save_settings"=>{engine.save_settings(serde_json::from_value(p).map_err(|e|e.to_string())?).await?;Ok(serde_json::Value::Bool(true))},
+        "history"=>{let seconds=p["seconds"].as_i64().unwrap_or(3600);if !(60..=7_776_000).contains(&seconds)||text("interface").len()>256{return Err("Invalid history range".into());}Ok(serde_json::to_value(engine.storage.history(&text("interface"),seconds).await.map_err(|e|e.to_string())?).unwrap())},
+        "refresh"=>Ok(serde_json::to_value(engine.refresh_devices().await?).unwrap()),
+        "rename"=>{engine.rename_device(&text("ip"),&text("interface"),&text("name")).await?;Ok(serde_json::Value::Bool(true))},
+        "diagnose"=>Ok(serde_json::to_value(engine.diagnose(&text("target")).await?).unwrap()),
+        "clear"=>{engine.clear_history().await?;Ok(serde_json::Value::Bool(true))},
+        _=>Err("Unknown command".into())
+    }
+}
+fn main(){
+    tauri::Builder::default().plugin(tauri_plugin_notification::init()).setup(|app|{
+        let path=app.path().app_local_data_dir()?.join("netpulse.db");
+        let engine=tauri::async_runtime::block_on(Engine::open(&path)).map_err(std::io::Error::other)?;
+        let monitor=engine.clone();tauri::async_runtime::spawn(async move{monitor.start().await.ok();});
+        let handle=app.handle().clone();let stream=engine.clone();let mut rx=engine.updates.subscribe();
+        tauri::async_runtime::spawn(async move{
+            let mut last_event=now();
+            loop{match rx.recv().await{
+                Ok(s)=>{let _=handle.emit("netpulse:snapshot",&s);if stream.settings.read().await.desktop_notifications {if let Some(event)=s.events.first().filter(|e|e.timestamp>last_event){let _=handle.notification().builder().title("VYNX NetPulse").body(&event.message).show();}}if let Some(e)=s.events.first(){last_event=last_event.max(e.timestamp);}},
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_))=>continue,Err(_)=>break
+            }}
+        });
+        app.manage(engine);
+        let show=MenuItem::with_id(app,"show","Show NetPulse",true,None::<&str>)?;
+        let quit=MenuItem::with_id(app,"quit","Quit",true,None::<&str>)?;
+        let menu=Menu::with_items(app,&[&show,&quit])?;
+        let icon=tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))?;
+        TrayIconBuilder::new().icon(icon).tooltip("VYNX NetPulse").menu(&menu).on_menu_event(|app,event|match event.id.as_ref(){"show"=>{if let Some(w)=app.get_webview_window("main"){let _=w.show();let _=w.set_focus();}},"quit"=>app.exit(0),_=>{}}).build(app)?;
+        Ok(())
+    }).invoke_handler(tauri::generate_handler![netpulse_request]).build(tauri::generate_context!()).expect("Failed to build NetPulse desktop").run(|app,event|{
+        if let tauri::RunEvent::Exit=event {app.state::<Arc<Engine>>().stop();}
+    });
+}
