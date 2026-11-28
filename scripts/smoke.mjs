@@ -34,7 +34,10 @@ async function start() {
   for (let n = 0; n < 100; n++) {
     if (child.exitCode !== null) throw new Error(`Server exited: ${logs}`);
     try {
-      if ((await fetch(base + "/health")).ok) return;
+      if (
+        (await fetch(base + "/health", { headers: { Connection: "close" } })).ok
+      )
+        return;
     } catch {}
     await new Promise((r) => setTimeout(r, 100));
   }
@@ -56,8 +59,15 @@ async function stop() {
 const json = async (path, method = "GET", data) => {
   const r = await fetch(base + path, {
     method,
-    headers: method === "GET" ? {} : { "Content-Type": "application/json" },
+    // This harness deliberately restarts the server at the same address. Do not reuse
+    // a pooled connection belonging to its previous process.
+    headers: {
+      Connection: "close",
+      ...(method === "GET" ? {} : { "Content-Type": "application/json" }),
+    },
     body: method === "GET" ? undefined : JSON.stringify(data ?? {}),
+  }).catch((e) => {
+    throw new Error(`${method} ${path}: ${e.message}`, { cause: e });
   });
   assert.equal(
     r.status,
@@ -173,6 +183,32 @@ try {
   }
   await new Promise((r) => setTimeout(r, 2000));
   const current = await json("/api/snapshot");
+  let host;
+  for (let attempt = 0; attempt < 30; attempt++) {
+    host = await json("/api/infrastructure/host");
+    if (host.sample?.cpu_percent != null) break;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  assert.equal(host.error, null);
+  assert.equal(typeof host.sample.cpu_percent, "number");
+  assert.ok(host.sample.cpu_percent >= 0 && host.sample.cpu_percent <= 100);
+  assert.ok(host.sample.logical_cpus > 0);
+  assert.ok(host.sample.memory_total > 0);
+  assert.ok(host.sample.memory_available <= host.sample.memory_total);
+  assert.ok(host.sample.disks.length <= 128);
+  const hostHistory = await json("/api/infrastructure/history?seconds=3600");
+  assert.ok(hostHistory.length > 0 && hostHistory.length <= 601);
+  const hostRecordedTime = hostHistory[0].timestamp;
+  for (const query of [
+    "seconds=-1",
+    "seconds=invalid",
+    "seconds=7776001",
+    "unexpected=1",
+  ]) {
+    const response = await fetch(base + "/api/infrastructure/history?" + query);
+    assert.equal(response.status, 400);
+    assert.equal(typeof (await response.json()).error, "string");
+  }
   const iface = current.interfaces[0].name;
   assert.ok(
     (
@@ -207,7 +243,19 @@ try {
   await start();
   assert.equal((await json("/api/settings")).language, "uk");
   assert.equal((await json("/api/snapshot")).diagnostic.target, "localhost");
+  assert.ok(
+    (await json("/api/infrastructure/history?seconds=3600")).some(
+      (s) => s.timestamp === hostRecordedTime,
+    ),
+    "Host history survives restart",
+  );
   await json("/api/history", "DELETE");
+  assert.ok(
+    (await json("/api/infrastructure/history?seconds=3600")).every(
+      (s) => s.timestamp >= Math.floor(Date.now() / 1000) - 1,
+    ),
+    "Clear removes historical host measurements",
+  );
   assert.equal((await json("/api/settings")).language, "uk");
   assert.equal(
     (
@@ -226,7 +274,7 @@ try {
       ),
     );
   console.log(
-    `PASS: real interface collection (${data.interfaces.length}), REST validation, Host/Origin guards, WebSocket, diagnostics, SQLite restart and history clearing.`,
+    `PASS: real interface collection (${data.interfaces.length}), CPU/RAM/disk sampling and history, REST validation, Host/Origin guards, WebSocket, diagnostics, SQLite restart and history clearing.`,
   );
 } finally {
   await stop();
