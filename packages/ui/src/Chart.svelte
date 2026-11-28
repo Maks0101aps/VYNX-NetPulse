@@ -69,6 +69,10 @@
           x: {
             time: true,
             range: (_u, min, max) => {
+              const first = samples[0]?.timestamp;
+              const last = samples[samples.length - 1]?.timestamp;
+              if (first != null && first === last)
+                return [first - 30, first + 30];
               if (Number.isFinite(min) && Number.isFinite(max))
                 return max > min ? [min, max] : [min - 30, max + 30];
               const current = Date.now() / 1000;
