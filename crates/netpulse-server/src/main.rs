@@ -31,6 +31,25 @@ async fn settings(State(e): State<Arc<Engine>>) -> Json<Settings> {
 async fn host_status(State(e): State<Arc<Engine>>) -> Json<HostStatus> {
     Json(e.host.read().await.clone())
 }
+async fn alert_status(State(e): State<Arc<Engine>>) -> Json<AlertStatus> {
+    Json(e.alert_status().await)
+}
+async fn save_alert_rules(
+    State(e): State<Arc<Engine>>,
+    payload: Result<Json<Vec<AlertRule>>, axum::extract::rejection::JsonRejection>,
+) -> ApiResult<bool> {
+    let Json(rules) = payload.map_err(|e| error(e.body_text()))?;
+    e.save_alert_rules(rules).await.map_err(error)?;
+    Ok(Json(true))
+}
+async fn alert_history(
+    State(e): State<Arc<Engine>>,
+    query: Result<Query<AlertHistoryQuery>, axum::extract::rejection::QueryRejection>,
+) -> ApiResult<Vec<AlertEvent>> {
+    let Query(q) = query.map_err(|e| error(e.body_text()))?;
+    q.validate().map_err(error)?;
+    Ok(Json(e.storage.alert_history(&q).await.map_err(error)?))
+}
 async fn host_history(
     State(e): State<Arc<Engine>>,
     query: Result<Query<HostHistoryQuery>, axum::extract::rejection::QueryRejection>,
@@ -249,6 +268,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let api = Router::new()
         .route("/snapshot", get(snapshot))
         .route("/infrastructure/host", get(host_status))
+        .route("/alerts", get(alert_status))
+        .route("/alerts/rules", put(save_alert_rules))
+        .route("/alerts/history", get(alert_history))
         .route("/infrastructure/history", get(host_history))
         .route("/settings", get(settings).put(save_settings))
         .route("/history", get(history).delete(clear))

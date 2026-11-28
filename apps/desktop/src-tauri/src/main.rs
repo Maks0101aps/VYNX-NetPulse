@@ -17,6 +17,25 @@ async fn netpulse_request(
     let p = payload.unwrap_or(serde_json::Value::Null);
     let text = |key: &str| p[key].as_str().unwrap_or("").to_string();
     match action.as_str() {
+        "alert_status" => Ok(serde_json::to_value(engine.alert_status().await).unwrap()),
+        "save_alert_rules" => {
+            engine
+                .save_alert_rules(serde_json::from_value(p).map_err(|e| e.to_string())?)
+                .await?;
+            Ok(serde_json::json!(true))
+        }
+        "alert_history" => {
+            let q: AlertHistoryQuery = serde_json::from_value(p).map_err(|e| e.to_string())?;
+            q.validate()?;
+            Ok(serde_json::to_value(
+                engine
+                    .storage
+                    .alert_history(&q)
+                    .await
+                    .map_err(|e| e.to_string())?,
+            )
+            .unwrap())
+        }
         "host_status" => Ok(serde_json::to_value(engine.host.read().await.clone()).unwrap()),
         "host_history" => {
             let q: HostHistoryQuery = serde_json::from_value(p).map_err(|e| e.to_string())?;
@@ -149,6 +168,51 @@ fn main() {
                 monitor.start().await.ok();
             });
             let handle = app.handle().clone();
+            let alert_handle = app.handle().clone();
+            let alert_engine = engine.clone();
+            let mut alert_rx = engine.alert_notifications.subscribe();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    match alert_rx.recv().await {
+                        Ok(event) => {
+                            let settings = alert_engine.settings.read().await.clone();
+                            if settings.desktop_notifications {
+                                let transition =
+                                    match (settings.language.as_str(), event.transition.as_str()) {
+                                        ("uk", "firing") => "Спрацювало",
+                                        ("uk", "recovered") => "Відновлено",
+                                        ("uk", "cancelled") => "Скасовано",
+                                        (_, "firing") => "Firing",
+                                        (_, "recovered") => "Recovered",
+                                        (_, "cancelled") => "Cancelled",
+                                        _ => &event.transition,
+                                    };
+                                if let Err(error) = alert_handle
+                                    .notification()
+                                    .builder()
+                                    .title("VYNX NetPulse")
+                                    .body(format!(
+                                        "{}: {}{}",
+                                        event.name,
+                                        transition,
+                                        event
+                                            .value
+                                            .map(|v| format!(" ({v:.1}%)"))
+                                            .unwrap_or_default()
+                                    ))
+                                    .show()
+                                {
+                                    eprintln!("Desktop alert notification failed: {error}");
+                                }
+                            }
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(count)) => eprintln!(
+                            "Skipped {count} desktop alert notifications; see Alerts history"
+                        ),
+                        Err(_) => break,
+                    }
+                }
+            });
             let stream = engine.clone();
             let mut rx = engine.updates.subscribe();
             tauri::async_runtime::spawn(async move {

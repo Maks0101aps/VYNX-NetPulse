@@ -1,5 +1,6 @@
 export type * from "./telemetry";
 export type * from "./infrastructure";
+export type * from "./alerts";
 export interface Interface {
   name: string;
   kind: string;
@@ -92,6 +93,9 @@ export const defaultSettings: Settings = {
   desktop_notifications: false,
 };
 const routes: Record<string, [string, string]> = {
+  alert_status: ["GET", "alerts"],
+  save_alert_rules: ["PUT", "alerts/rules"],
+  alert_history: ["GET", "alerts/history"],
   host_status: ["GET", "infrastructure/host"],
   host_history: ["GET", "infrastructure/history"],
   snapshot: ["GET", "snapshot"],
