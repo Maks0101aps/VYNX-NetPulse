@@ -39,8 +39,7 @@ impl Storage {
     CREATE INDEX IF NOT EXISTS flows_time ON flows(timestamp);
     CREATE INDEX IF NOT EXISTS flows_exporter_time ON flows(exporter_id,timestamp);
     CREATE TABLE IF NOT EXISTS router_samples(id INTEGER PRIMARY KEY,timestamp INTEGER NOT NULL,profile_id TEXT NOT NULL,if_index INTEGER NOT NULL,data TEXT NOT NULL);
-    CREATE INDEX IF NOT EXISTS router_samples_time ON router_samples(profile_id,if_index,timestamp);
-    PRAGMA user_version=2;").execute(&self.pool).await?;
+    CREATE INDEX IF NOT EXISTS router_samples_time ON router_samples(profile_id,if_index,timestamp);").execute(&self.pool).await?;
         Ok(())
     }
     pub async fn telemetry_config(&self) -> Result<TelemetryConfig> {

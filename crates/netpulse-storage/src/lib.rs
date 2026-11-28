@@ -1,3 +1,4 @@
+mod infrastructure;
 mod telemetry;
 use netpulse_common::*;
 use sqlx::{
@@ -25,7 +26,7 @@ impl Storage {
         let schema: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&pool)
             .await?;
-        if schema > 2 {
+        if schema > 3 {
             return Err(sqlx::Error::Protocol(
                 "This database was created by a newer NetPulse version".into(),
             ));
@@ -33,6 +34,7 @@ impl Storage {
         sqlx::raw_sql("CREATE TABLE IF NOT EXISTS samples (id INTEGER PRIMARY KEY, timestamp INTEGER NOT NULL, interface TEXT NOT NULL, download REAL, upload REAL, latency REAL, packet_loss REAL, received INTEGER NOT NULL, transmitted INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS samples_time ON samples(interface,timestamp); CREATE TABLE IF NOT EXISTS devices (ip TEXT NOT NULL, interface TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(ip,interface)); CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, timestamp INTEGER NOT NULL, kind TEXT NOT NULL, message TEXT NOT NULL); CREATE TABLE IF NOT EXISTS diagnostics (id INTEGER PRIMARY KEY, timestamp INTEGER NOT NULL, data TEXT NOT NULL); CREATE INDEX IF NOT EXISTS diagnostics_time ON diagnostics(timestamp); CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL);").execute(&pool).await?;
         let storage = Self { pool };
         storage.init_telemetry().await?;
+        storage.init_infrastructure().await?;
         Ok(storage)
     }
     pub async fn settings(&self) -> Result<Settings> {
@@ -128,6 +130,10 @@ impl Storage {
     }
     pub async fn cleanup(&self, days: i64) -> Result<()> {
         let mut tx = self.pool.begin().await?;
+        sqlx::query("DELETE FROM host_samples WHERE timestamp < ?")
+            .bind(now() - days * 86400)
+            .execute(&mut *tx)
+            .await?;
         // Average old samples into minute buckets rather than retaining one-second data forever.
         sqlx::query("CREATE TEMP TABLE aggregated AS SELECT MIN(id) AS id, MAX(timestamp) AS timestamp, interface, AVG(download) AS download, AVG(upload) AS upload, AVG(latency) AS latency, AVG(packet_loss) AS packet_loss, MAX(received) AS received, MAX(transmitted) AS transmitted FROM samples WHERE timestamp < ? GROUP BY interface,timestamp/60").bind(now()-86400).execute(&mut *tx).await?;
         sqlx::query("DELETE FROM samples WHERE timestamp < ?")
@@ -160,6 +166,9 @@ impl Storage {
     }
     pub async fn clear_history(&self) -> Result<()> {
         let mut tx = self.pool.begin().await?;
+        sqlx::query("DELETE FROM host_samples")
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM samples").execute(&mut *tx).await?;
         sqlx::query("DELETE FROM events").execute(&mut *tx).await?;
         sqlx::query("DELETE FROM diagnostics")

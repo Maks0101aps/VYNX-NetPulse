@@ -17,6 +17,19 @@ async fn netpulse_request(
     let p = payload.unwrap_or(serde_json::Value::Null);
     let text = |key: &str| p[key].as_str().unwrap_or("").to_string();
     match action.as_str() {
+        "host_status" => Ok(serde_json::to_value(engine.host.read().await.clone()).unwrap()),
+        "host_history" => {
+            let q: HostHistoryQuery = serde_json::from_value(p).map_err(|e| e.to_string())?;
+            q.validate()?;
+            Ok(serde_json::to_value(
+                engine
+                    .storage
+                    .host_history(q.seconds)
+                    .await
+                    .map_err(|e| e.to_string())?,
+            )
+            .unwrap())
+        }
         "telemetry_config" => Ok(serde_json::to_value(engine.telemetry.config().await).unwrap()),
         "save_telemetry_config" => {
             engine

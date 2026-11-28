@@ -1,5 +1,6 @@
 pub use netpulse_telemetry as telemetry;
 pub mod diagnostics;
+mod infrastructure;
 mod platform;
 use netpulse_common::*;
 use netpulse_storage::Storage;
@@ -13,6 +14,8 @@ use sysinfo::Networks;
 use tokio::sync::{broadcast, Mutex, RwLock};
 
 pub struct Engine {
+    pub host: RwLock<HostStatus>,
+    host_epoch: std::sync::atomic::AtomicU64,
     pub storage: Storage,
     pub telemetry: Arc<telemetry::Telemetry>,
     pub settings: RwLock<Settings>,
@@ -48,6 +51,8 @@ impl Engine {
         let (shutdown, _) = tokio::sync::watch::channel(false);
         let telemetry = telemetry::Telemetry::open(storage.clone()).await?;
         Ok(Arc::new(Self {
+            host: RwLock::new(HostStatus::default()),
+            host_epoch: std::sync::atomic::AtomicU64::new(0),
             telemetry,
             storage,
             settings: RwLock::new(settings),
@@ -72,6 +77,7 @@ impl Engine {
         let mut shutdown = this.shutdown.subscribe();
         tokio::spawn(async move {
             let telemetry_task = this.telemetry.start();
+            let host_task = tokio::spawn(infrastructure::run(this.clone()));
             let inventory_engine = this.clone();
             let mut inventory_shutdown = this.shutdown.subscribe();
             let inventory = tokio::spawn(async move {
@@ -244,6 +250,7 @@ impl Engine {
             }
             this.telemetry.stop();
             let _ = telemetry_task.await;
+            let _ = host_task.await;
             inventory.abort();
             let _ = inventory.await;
         })
@@ -345,6 +352,8 @@ impl Engine {
     }
     pub async fn clear_history(&self) -> Result<(), String> {
         let _guard = self.write_lock.lock().await;
+        self.host_epoch
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         self.telemetry.clear_history().await?;
         let mut s = self.snapshot.write().await;
         s.events.clear();

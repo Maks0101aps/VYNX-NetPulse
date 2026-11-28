@@ -28,6 +28,19 @@ async fn snapshot(State(e): State<Arc<Engine>>) -> Json<Snapshot> {
 async fn settings(State(e): State<Arc<Engine>>) -> Json<Settings> {
     Json(e.settings.read().await.clone())
 }
+async fn host_status(State(e): State<Arc<Engine>>) -> Json<HostStatus> {
+    Json(e.host.read().await.clone())
+}
+async fn host_history(
+    State(e): State<Arc<Engine>>,
+    query: Result<Query<HostHistoryQuery>, axum::extract::rejection::QueryRejection>,
+) -> ApiResult<Vec<HostHistoryPoint>> {
+    let Query(q) = query.map_err(|e| error(e.body_text()))?;
+    q.validate().map_err(error)?;
+    Ok(Json(
+        e.storage.host_history(q.seconds).await.map_err(error)?,
+    ))
+}
 async fn save_settings(
     State(e): State<Arc<Engine>>,
     Json(s): Json<Settings>,
@@ -235,6 +248,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         PathBuf::from(std::env::var("NETPULSE_WEB_DIR").unwrap_or_else(|_| "apps/web/dist".into()));
     let api = Router::new()
         .route("/snapshot", get(snapshot))
+        .route("/infrastructure/host", get(host_status))
+        .route("/infrastructure/history", get(host_history))
         .route("/settings", get(settings).put(save_settings))
         .route("/history", get(history).delete(clear))
         .route("/devices/refresh", post(refresh))
