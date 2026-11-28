@@ -33,12 +33,15 @@
     Database,
     Cable,
     Menu,
+    LogOut,
   } from "lucide-svelte";
   import {
     request,
     subscribe,
+    setUnauthorizedHandler,
     desktop,
     defaultSettings,
+    type AuthStatus,
     type Snapshot,
     type Settings,
     type Sample,
@@ -48,11 +51,17 @@
   import { uk } from "./i18n";
   import { version as VERSION } from "../../../package.json";
   import { modalFocus } from "./modal-focus";
+  import Login from "./Login.svelte";
+  import RemoteAuth from "./RemoteAuth.svelte";
   let page = $state("Overview");
   let collapsed = $state(false);
   let mobileMenu = $state(false);
   let connected = $state(false);
   let loaded = $state(false);
+  let authChecked = $state(desktop);
+  let authRequired = $state(false);
+  let authStatus = $state<AuthStatus | null>(null);
+  let stopStream: (() => void) | undefined;
   let snapshot = $state<Snapshot | null>(null);
   let settings = $state<Settings>({ ...defaultSettings });
   let samples = $state<Sample[]>([]);
@@ -238,24 +247,9 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  onMount(() => {
-    const reportError = (event: ErrorEvent) => {
-      error = event.message || "Unexpected interface error";
-    };
-    const reportRejection = (event: PromiseRejectionEvent) => {
-      error = String(event.reason?.message ?? event.reason);
-    };
-    window.addEventListener("error", reportError);
-    window.addEventListener("unhandledrejection", reportRejection);
-    load();
-    const media = matchMedia("(prefers-color-scheme: light)");
-    const theme = () =>
-      (effectiveLight =
-        settings.theme === "light" ||
-        (settings.theme === "system" && media.matches));
-    theme();
-    media.addEventListener("change", theme);
-    const off = subscribe(
+  function startLiveStream() {
+    if (stopStream) return;
+    stopStream = subscribe(
       (s) => {
         if (snapshot) {
           for (const key of ["devices", "events", "limitations"] as const) {
@@ -303,10 +297,57 @@
       },
       (v) => (connected = v),
     );
+  }
+  async function initializeSession() {
+    if (!desktop) {
+      try {
+        const st = await request<AuthStatus>("auth_status");
+        authStatus = st;
+        authChecked = true;
+        if (st.auth_enabled && !st.authenticated) {
+          authRequired = true;
+          stopStream?.();
+          stopStream = undefined;
+          connected = false;
+          return;
+        }
+        authRequired = false;
+      } catch {
+        authChecked = true;
+      }
+    }
+    await load();
+    startLiveStream();
+  }
+  onMount(() => {
+    setUnauthorizedHandler(() => {
+      authRequired = true;
+      connected = false;
+      stopStream?.();
+      stopStream = undefined;
+    });
+    const reportError = (event: ErrorEvent) => {
+      error = event.message || "Unexpected interface error";
+    };
+    const reportRejection = (event: PromiseRejectionEvent) => {
+      error = String(event.reason?.message ?? event.reason);
+    };
+    window.addEventListener("error", reportError);
+    window.addEventListener("unhandledrejection", reportRejection);
+    void initializeSession();
+    const media = matchMedia("(prefers-color-scheme: light)");
+    const theme = () =>
+      (effectiveLight =
+        settings.theme === "light" ||
+        (settings.theme === "system" && media.matches));
+    theme();
+    media.addEventListener("change", theme);
     return () => {
+      setUnauthorizedHandler(undefined);
       window.removeEventListener("error", reportError);
       window.removeEventListener("unhandledrejection", reportRejection);
-      off();
+      stopStream?.();
+      stopStream = undefined;
       clearTimeout(toastTimer);
       media.removeEventListener("change", theme);
     };
@@ -350,6 +391,18 @@
 </script>
 
 <svelte:head><title>{t(page)} · VYNX NetPulse</title></svelte:head>
+{#if !authChecked}
+  <div class="empty-state">{t("Loading…")}</div>
+{:else if authRequired}
+  <Login
+    language={settings.language}
+    onLanguageChange={(lang) => (settings = { ...settings, language: lang })}
+    onSuccess={() => {
+      authRequired = false;
+      void initializeSession();
+    }}
+  />
+{:else}
 <div class:sidebar-collapsed={collapsed} class="shell">
   <aside class:mobile-open={mobileMenu}>
     <a
@@ -497,7 +550,20 @@
           aria-label={t("Toggle theme")}
         >
           {#if effectiveLight}<Moon size={18} />{:else}<Sun size={18} />{/if}
-        </button><span class="avatar">VX</span>
+        </button>{#if !desktop && authStatus?.auth_enabled && authStatus?.authenticated}<button
+          class="icon-button"
+          title={t("Sign out")}
+          aria-label={t("Sign out")}
+          onclick={async () => {
+            await request("auth_logout");
+            authRequired = true;
+            connected = false;
+            stopStream?.();
+            stopStream = undefined;
+          }}
+        >
+          <LogOut size={18} />
+        </button>{/if}<span class="avatar">VX</span>
       </div>
     </header>
     <main>
@@ -1249,6 +1315,10 @@
                 <small>© 2026 VYNX Technology</small>
               </section>
             </div>
+            <RemoteAuth
+              language={settings.language}
+              onAuthUpdated={(st) => (authStatus = st)}
+            />
           </div>
         {/if}
       {/if}
@@ -1414,6 +1484,7 @@
       </div>
     </div>
   </div>{/if}
+{/if}
 <svelte:window
   onkeydown={(e) => {
     if (e.key === "Escape") {

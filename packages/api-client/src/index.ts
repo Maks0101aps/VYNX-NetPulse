@@ -3,6 +3,7 @@ export type * from "./infrastructure";
 export type * from "./alerts";
 export type * from "./agents";
 export type * from "./docker";
+export type * from "./auth";
 export interface Interface {
   name: string;
   kind: string;
@@ -95,6 +96,15 @@ export const defaultSettings: Settings = {
   desktop_notifications: false,
 };
 const routes: Record<string, [string, string]> = {
+  auth_status: ["GET", "auth/status"],
+  auth_login: ["POST", "auth/login"],
+  auth_logout: ["POST", "auth/logout"],
+  save_auth_settings: ["PUT", "auth/settings"],
+  auth_sessions: ["GET", "auth/sessions"],
+  revoke_auth_session: ["POST", "auth/sessions/revoke"],
+  auth_tokens: ["GET", "auth/tokens"],
+  create_auth_token: ["POST", "auth/tokens"],
+  revoke_auth_token: ["POST", "auth/tokens/revoke"],
   agent_status: ["GET", "agents"],
   agent_config: ["GET", "agents/config"],
   save_agent_config: ["PUT", "agents/config"],
@@ -128,6 +138,10 @@ const routes: Record<string, [string, string]> = {
   diagnostic_history: ["GET", "diagnostics"],
   clear: ["DELETE", "history"],
 };
+let unauthorizedHandler: (() => void) | undefined;
+export function setUnauthorizedHandler(fn?: () => void) {
+  unauthorizedHandler = fn;
+}
 export async function request<T>(
   action: string,
   payload?: unknown,
@@ -159,6 +173,9 @@ export async function request<T>(
       signal: controller.signal,
     });
     if (!response.ok) {
+      if (response.status === 401 && action !== "auth_login") {
+        unauthorizedHandler?.();
+      }
       let message = `Request failed (${response.status})`;
       try {
         const body = await response.json();
