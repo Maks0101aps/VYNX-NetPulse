@@ -349,4 +349,36 @@ export const uk: Record<string, string> = {
   "All interfaces": "Усі інтерфейси",
   "Raw counters since OS reset": "Системні лічильники від останнього скидання",
   "Network status": "Стан мережі",
+  "Host infrastructure": "Інфраструктура хоста",
+  "Core host": "Хост ядра",
+  "CPU utilization": "Завантаження CPU",
+  "Logical CPUs": "Логічних CPU",
+  "Memory pressure": "Використання пам’яті",
+  "available of": "доступно з",
+  "Swap usage": "Використання swap",
+  "No swap configured": "Swap не налаштовано",
+  "System uptime": "Час роботи системи",
+  "Host resource history": "Історія ресурсів хоста",
+  "History period": "Період історії",
+  CPU: "CPU",
+  Memory: "Пам’ять",
+  "Mounted filesystems": "Змонтовані файлові системи",
+  "Mount point": "Точка монтування",
+  Filesystem: "Файлова система",
+  "Capacity used": "Використано",
+  Available: "Доступно",
+  Total: "Усього",
+  Removable: "Знімний носій",
+  "No filesystems reported by the OS": "ОС не повідомила про файлові системи",
+  "Showing the first 128 mounts.": "Показано перші 128 точок монтування.",
+  "Metrics belong to the computer running the NetPulse core. Desktop and Web can monitor different hosts.":
+    "Метрики належать комп’ютеру, на якому працює ядро NetPulse. Desktop і Web можуть відстежувати різні хости.",
+  "Measurements are stale. Last values remain visible.":
+    "Метрики застаріли. Показано останні отримані значення.",
+  "Memory pressure is total minus OS-available memory. It is not the sum of process memory.":
+    "Використання пам’яті — це загальний обсяг мінус доступна за даними ОС пам’ять, а не сума пам’яті процесів.",
+  "Mounts can share physical storage; capacities are not summed. Disk history and temperature are not collected.":
+    "Точки монтування можуть використовувати спільне сховище; обсяги не підсумовуються. Історія дисків і температура не збираються.",
+  "Collected every five seconds without enumerating processes or reading file contents. CPU needs two readings. History contains up to 601 averaged points and retains at most 100,000 samples within the retention setting.":
+    "Збір кожні п’ять секунд без переліку процесів і читання вмісту файлів. CPU потребує двох вимірювань. Історія містить до 601 усередненої точки та зберігає до 100 000 вимірювань у межах налаштованого терміну.",
 };

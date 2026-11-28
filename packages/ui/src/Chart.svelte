@@ -9,6 +9,8 @@
     light = false,
     valueUnit = "Mbps",
     seriesLabels = ["Download", "Upload"],
+    chartLabel,
+    missing = "Unavailable",
   }: {
     samples: {
       timestamp: number;
@@ -19,7 +21,9 @@
     latency?: boolean;
     empty?: string;
     light?: boolean;
-    valueUnit?: "Mbps" | "bytes";
+    valueUnit?: "Mbps" | "bytes" | "percent";
+    chartLabel?: string;
+    missing?: string;
     seriesLabels?: [string, string];
   } = $props();
   let element: HTMLDivElement;
@@ -27,7 +31,7 @@
   let tooltip: HTMLDivElement;
   let ready = $state(false);
   let zoomed = false;
-  const scaled = (v: number) => (valueUnit === "bytes" ? v : (v * 8) / 1e6);
+  const scaled = (v: number) => (valueUnit === "Mbps" ? (v * 8) / 1e6 : v);
   const formatBytes = (v: number) => {
     const index =
       v > 0 ? Math.min(4, Math.floor(Math.log(v) / Math.log(1024))) : 0;
@@ -35,12 +39,14 @@
   };
   const value = (v: number | null | undefined) =>
     v == null
-      ? "Unavailable"
+      ? missing
       : latency
         ? `${v.toFixed(1)} ms`
         : valueUnit === "bytes"
           ? formatBytes(v)
-          : `${scaled(v).toFixed(3)} Mbps`;
+          : valueUnit === "percent"
+            ? `${v.toFixed(1)}%`
+            : `${scaled(v).toFixed(3)} Mbps`;
   const data = (): uPlot.AlignedData => [
     samples.map((s) => s.timestamp),
     ...(latency
@@ -60,15 +66,26 @@
         cursor: { drag: { x: true, y: false } },
         padding: [12, 18, 0, 0],
         scales: {
-          x: { time: true },
+          x: {
+            time: true,
+            range: (_u, min, max) => {
+              if (Number.isFinite(min) && Number.isFinite(max))
+                return max > min ? [min, max] : [min - 30, max + 30];
+              const current = Date.now() / 1000;
+              return [current - 60, current];
+            },
+          },
           y: {
-            range: (_u, min, max) => [
-              Math.min(0, min),
-              Math.max(
-                latency || valueUnit === "bytes" ? 1 : 0.001,
-                max * 1.15,
-              ),
-            ],
+            range: (_u, min, max) =>
+              valueUnit === "percent" && !latency
+                ? [0, 100]
+                : [
+                    Math.min(0, min),
+                    Math.max(
+                      latency || valueUnit === "bytes" ? 1 : 0.001,
+                      max * 1.15,
+                    ),
+                  ],
           },
         },
         axes: [
@@ -89,7 +106,7 @@
               vals.map((v) =>
                 valueUnit === "bytes" && !latency
                   ? formatBytes(v)
-                  : `${v.toFixed(!latency && valueUnit === "Mbps" && Math.abs(v) < 1 ? 3 : 1)}${latency ? " ms" : ""}`,
+                  : `${v.toFixed(!latency && valueUnit === "Mbps" && Math.abs(v) < 1 ? 3 : 1)}${latency ? " ms" : valueUnit === "percent" ? "%" : ""}`,
               ),
           },
         ],
@@ -163,11 +180,12 @@
 
 <div
   class="chart-wrap"
-  aria-label={latency ? "Latency history chart" : "Traffic history chart"}
+  aria-label={chartLabel ??
+    (latency ? "Latency history chart" : "Traffic history chart")}
 >
   <div bind:this={element}></div>
   <div class="chart-tooltip" bind:this={tooltip} hidden></div>
-  {#if !samples.some( (s) => (latency ? s.latency != null : s.download != null) )}<div
+  {#if !samples.some( (s) => (latency ? s.latency != null : s.download != null || s.upload != null) )}<div
       class="chart-empty"
     >
       {empty}

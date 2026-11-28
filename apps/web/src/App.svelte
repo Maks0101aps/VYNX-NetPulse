@@ -75,6 +75,7 @@
   let Topology = $state<any>(null);
   let FlowPage = $state<any>(null);
   let SourcesPage = $state<any>(null);
+  let InfrastructurePage = $state<any>(null);
   let flowEndpoint = $state("");
   let toastTimer: ReturnType<typeof setTimeout>;
   let historyGeneration = 0;
@@ -89,7 +90,6 @@
     { name: "Diagnostics", icon: Terminal },
   ];
   const future = [
-    { name: "Infrastructure", icon: Server },
     { name: "Security", icon: Shield },
     { name: "Alerts", icon: Bell },
   ];
@@ -336,6 +336,10 @@
       void import("./telemetry/Sources.svelte").then(
         (m) => (SourcesPage = m.default),
       );
+    if (page === "Infrastructure" && !InfrastructurePage)
+      void import("./Infrastructure.svelte").then(
+        (m) => (InfrastructurePage = m.default),
+      );
     if (["Overview", "Traffic"].includes(page) && !Chart)
       void import("@netpulse/ui/Chart.svelte").then((m) => (Chart = m.default));
     if (page === "Topology" && !Topology)
@@ -383,6 +387,15 @@
     </nav>
     <div class="nav-caption">{collapsed ? "···" : t("MANAGE")}</div>
     <nav aria-label="Management">
+      <button
+        class:active={page === "Infrastructure"}
+        onclick={() => navigate("Infrastructure")}
+        title={t("Infrastructure")}
+      >
+        <Server size={18} />{#if !collapsed}<span>
+            {t("Infrastructure")}
+          </span>{/if}
+      </button>
       <button
         class:active={page === "Sources"}
         onclick={() => navigate("Sources")}
@@ -507,6 +520,7 @@
                 Diagnostics: "Network diagnostics",
                 Flows: "Network flows",
                 Sources: "Telemetry sources",
+                Infrastructure: "Host infrastructure",
               }[page] ?? page,
             )}
           </h1>
@@ -532,7 +546,7 @@
             )}
           </p>
         </div>
-        {#if !["Settings", "Flows", "Sources"].includes(page)}<label
+        {#if !["Settings", "Flows", "Sources", "Infrastructure"].includes(page)}<label
             class="interface-select"
           >
             <Cable size={15} /><select
@@ -571,7 +585,12 @@
                 {limitation}
               </p>{/each}
           </details>{/if}
-        {#if page === "Flows"}
+        {#if page === "Infrastructure"}
+          {#if InfrastructurePage}<InfrastructurePage
+              language={settings.language}
+              light={effectiveLight}
+            />{:else}<div class="empty-state">{t("Loading…")}</div>{/if}
+        {:else if page === "Flows"}
           {#if FlowPage}<FlowPage
               language={settings.language}
               light={effectiveLight}
