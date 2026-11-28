@@ -1,4 +1,5 @@
 pub use netpulse_telemetry as telemetry;
+pub mod agents;
 mod alerts;
 pub mod diagnostics;
 mod infrastructure;
@@ -15,6 +16,7 @@ use sysinfo::Networks;
 use tokio::sync::{broadcast, Mutex, RwLock};
 
 pub struct Engine {
+    pub(crate) agents: Mutex<agents::Agents>,
     alerts: Mutex<alerts::Alerts>,
     pub alert_notifications: broadcast::Sender<AlertEvent>,
     pub host: RwLock<HostStatus>,
@@ -53,9 +55,11 @@ impl Engine {
         let (updates, _) = broadcast::channel(4);
         let (shutdown, _) = tokio::sync::watch::channel(false);
         let telemetry = telemetry::Telemetry::open(storage.clone()).await?;
+        let agents = agents::Agents::new(storage.agent_config().await.map_err(|e| e.to_string())?);
         let alerts = alerts::Alerts::new(storage.alert_rules().await.map_err(|e| e.to_string())?);
         let (alert_notifications, _) = broadcast::channel(64);
         Ok(Arc::new(Self {
+            agents: Mutex::new(agents),
             alerts: Mutex::new(alerts),
             alert_notifications,
             host: RwLock::new(HostStatus::default()),
@@ -83,6 +87,7 @@ impl Engine {
         let this = self.clone();
         let mut shutdown = this.shutdown.subscribe();
         tokio::spawn(async move {
+            this.start_agents().await;
             let telemetry_task = this.telemetry.start();
             let host_task = tokio::spawn(infrastructure::run(this.clone()));
             let inventory_engine = this.clone();
@@ -255,6 +260,7 @@ impl Engine {
                 s.events = events;
                 let _ = this.updates.send(s.clone());
             }
+            this.stop_agents().await;
             this.telemetry.stop();
             let _ = telemetry_task.await;
             let _ = host_task.await;

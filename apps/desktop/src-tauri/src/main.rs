@@ -17,6 +17,33 @@ async fn netpulse_request(
     let p = payload.unwrap_or(serde_json::Value::Null);
     let text = |key: &str| p[key].as_str().unwrap_or("").to_string();
     match action.as_str() {
+        "agent_status" => Ok(serde_json::to_value(engine.agent_status().await).unwrap()),
+        "agent_config" => Ok(serde_json::to_value(engine.agent_config().await).unwrap()),
+        "save_agent_config" => Ok(serde_json::to_value(
+            engine
+                .save_agent_config(serde_json::from_value(p).map_err(|e| e.to_string())?)
+                .await?,
+        )
+        .unwrap()),
+        "agent_issue_token" => {
+            Ok(serde_json::to_value(engine.issue_agent_token(&text("agent_id")).await?).unwrap())
+        }
+        "agent_revoke_token" => {
+            engine.revoke_agent_token(&text("agent_id")).await?;
+            Ok(serde_json::json!(true))
+        }
+        "agent_history" => {
+            let q: AgentHistoryQuery = serde_json::from_value(p).map_err(|e| e.to_string())?;
+            q.validate()?;
+            Ok(serde_json::to_value(
+                engine
+                    .storage
+                    .agent_history(&q)
+                    .await
+                    .map_err(|e| e.to_string())?,
+            )
+            .unwrap())
+        }
         "alert_status" => Ok(serde_json::to_value(engine.alert_status().await).unwrap()),
         "save_alert_rules" => {
             engine

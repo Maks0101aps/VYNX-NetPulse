@@ -2669,6 +2669,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "netpulse-agent"
+version = "0.3.0-dev.2"
+dependencies = [
+ "netpulse-common",
+ "reqwest 0.12.28",
+ "serde_json",
+ "sysinfo",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "netpulse-common"
 version = "0.3.0-dev.2"
 dependencies = [
@@ -2679,11 +2692,16 @@ dependencies = [
 name = "netpulse-core"
 version = "0.3.0-dev.2"
 dependencies = [
+ "axum",
+ "getrandom 0.2.17",
+ "hex",
  "netpulse-common",
  "netpulse-storage",
  "netpulse-telemetry",
  "reqwest 0.12.28",
  "serde_json",
+ "sha2 0.10.9",
+ "subtle",
  "sysinfo",
  "tokio",
  "tracing",

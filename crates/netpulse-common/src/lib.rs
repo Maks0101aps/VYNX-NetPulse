@@ -1,5 +1,7 @@
+mod agents;
 mod alerts;
 mod infrastructure;
+pub use agents::*;
 pub use alerts::*;
 mod telemetry;
 pub use infrastructure::*;

@@ -1,6 +1,9 @@
 use axum::{
-    extract::{ws::Message, Query, Request, State, WebSocketUpgrade},
-    http::{header, HeaderValue, StatusCode},
+    body::Bytes,
+    extract::{
+        ws::Message, ConnectInfo, DefaultBodyLimit, Query, Request, State, WebSocketUpgrade,
+    },
+    http::{header, HeaderMap, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post, put},
@@ -9,7 +12,7 @@ use axum::{
 use netpulse_common::*;
 use netpulse_core::Engine;
 use serde::Deserialize;
-use std::{path::PathBuf, sync::Arc};
+use std::{net::SocketAddr, path::PathBuf, sync::Arc};
 use tower_http::{
     limit::RequestBodyLimitLayer,
     services::{ServeDir, ServeFile},
@@ -30,6 +33,77 @@ async fn settings(State(e): State<Arc<Engine>>) -> Json<Settings> {
 }
 async fn host_status(State(e): State<Arc<Engine>>) -> Json<HostStatus> {
     Json(e.host.read().await.clone())
+}
+async fn agent_status(State(e): State<Arc<Engine>>) -> Json<AgentStatus> {
+    Json(e.agent_status().await)
+}
+async fn agent_config(State(e): State<Arc<Engine>>) -> Json<AgentReceiverPublicConfig> {
+    Json(e.agent_config().await)
+}
+async fn save_agent_config(
+    State(e): State<Arc<Engine>>,
+    payload: Result<Json<AgentConfigUpdate>, axum::extract::rejection::JsonRejection>,
+) -> ApiResult<AgentReceiverPublicConfig> {
+    let Json(update) = payload.map_err(|e| error(e.body_text()))?;
+    Ok(Json(e.save_agent_config(update).await.map_err(error)?))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgentIdBody {
+    agent_id: String,
+}
+async fn issue_agent_token(
+    State(e): State<Arc<Engine>>,
+    payload: Result<Json<AgentIdBody>, axum::extract::rejection::JsonRejection>,
+) -> ApiResult<AgentTokenIssued> {
+    let Json(body) = payload.map_err(|e| error(e.body_text()))?;
+    Ok(Json(
+        e.issue_agent_token(&body.agent_id).await.map_err(error)?,
+    ))
+}
+async fn revoke_agent_token(
+    State(e): State<Arc<Engine>>,
+    payload: Result<Json<AgentIdBody>, axum::extract::rejection::JsonRejection>,
+) -> ApiResult<bool> {
+    let Json(body) = payload.map_err(|e| error(e.body_text()))?;
+    e.revoke_agent_token(&body.agent_id).await.map_err(error)?;
+    Ok(Json(true))
+}
+async fn agent_history(
+    State(e): State<Arc<Engine>>,
+    query: Result<Query<AgentHistoryQuery>, axum::extract::rejection::QueryRejection>,
+) -> ApiResult<Vec<HostHistoryPoint>> {
+    let Query(q) = query.map_err(|e| error(e.body_text()))?;
+    q.validate().map_err(error)?;
+    Ok(Json(e.storage.agent_history(&q).await.map_err(error)?))
+}
+async fn agent_ingest(
+    State(e): State<Arc<Engine>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let token = netpulse_core::agents::extract_bearer(&headers).ok_or_else(|| {
+        (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({"error": "Missing bearer token"})),
+        )
+    })?;
+    let report: AgentReport = serde_json::from_slice(&body).map_err(|err| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": format!("Invalid agent payload: {err}")})),
+        )
+    })?;
+    e.ingest_agent_report(token, Some(addr.ip()), report)
+        .await
+        .map_err(|err| {
+            (
+                err.status_code(),
+                Json(serde_json::json!({"error": err.message()})),
+            )
+        })?;
+    Ok(Json(serde_json::json!({"accepted": true})))
 }
 async fn alert_status(State(e): State<Arc<Engine>>) -> Json<AlertStatus> {
     Json(e.alert_status().await)
@@ -267,6 +341,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         PathBuf::from(std::env::var("NETPULSE_WEB_DIR").unwrap_or_else(|_| "apps/web/dist".into()));
     let api = Router::new()
         .route("/snapshot", get(snapshot))
+        .route("/agents", get(agent_status))
+        .route("/agents/config", get(agent_config).put(save_agent_config))
+        .route("/agents/token", post(issue_agent_token))
+        .route("/agents/revoke", post(revoke_agent_token))
+        .route("/agents/history", get(agent_history))
+        .route(
+            "/agents/ingest",
+            post(agent_ingest).layer(DefaultBodyLimit::max(65536)),
+        )
         .route("/infrastructure/host", get(host_status))
         .route("/alerts", get(alert_status))
         .route("/alerts/rules", put(save_alert_rules))
@@ -295,17 +378,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             )
         });
     let app=Router::new().nest("/api",api).route("/health",get(||async{Json(serde_json::json!({"status":"ok","version":VERSION}))})).fallback_service(ServeDir::new(&dist).not_found_service(ServeFile::new(dist.join("index.html")))).with_state(engine.clone())
-        .layer(RequestBodyLimitLayer::new(16384))
+        .layer(RequestBodyLimitLayer::new(65536))
         .layer(middleware::from_fn(local_only))
         .layer(SetResponseHeaderLayer::overriding(header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")))
         .layer(SetResponseHeaderLayer::overriding(header::X_CONTENT_TYPE_OPTIONS,HeaderValue::from_static("nosniff")));
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!(%addr,"VYNX NetPulse ready");
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
-        .await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+    .await?;
     engine.stop();
     let _ = task.await;
     Ok(())
