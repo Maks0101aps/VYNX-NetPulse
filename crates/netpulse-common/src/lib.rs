@@ -1,4 +1,6 @@
+mod alerts;
 mod infrastructure;
+pub use alerts::*;
 mod telemetry;
 pub use infrastructure::*;
 use serde::{Deserialize, Serialize};

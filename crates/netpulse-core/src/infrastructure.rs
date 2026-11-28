@@ -100,6 +100,7 @@ pub(crate) async fn run(engine: Arc<Engine>) {
                 sampler = next;
                 let _write = engine.write_lock.lock().await;
                 let error = if epoch == engine.host_epoch.load(Ordering::Acquire) {
+                    engine.evaluate_alerts(&sample).await;
                     engine
                         .storage
                         .host_sample(&sample)

@@ -1,4 +1,5 @@
 pub use netpulse_telemetry as telemetry;
+mod alerts;
 pub mod diagnostics;
 mod infrastructure;
 mod platform;
@@ -14,6 +15,8 @@ use sysinfo::Networks;
 use tokio::sync::{broadcast, Mutex, RwLock};
 
 pub struct Engine {
+    alerts: Mutex<alerts::Alerts>,
+    pub alert_notifications: broadcast::Sender<AlertEvent>,
     pub host: RwLock<HostStatus>,
     host_epoch: std::sync::atomic::AtomicU64,
     pub storage: Storage,
@@ -50,7 +53,11 @@ impl Engine {
         let (updates, _) = broadcast::channel(4);
         let (shutdown, _) = tokio::sync::watch::channel(false);
         let telemetry = telemetry::Telemetry::open(storage.clone()).await?;
+        let alerts = alerts::Alerts::new(storage.alert_rules().await.map_err(|e| e.to_string())?);
+        let (alert_notifications, _) = broadcast::channel(64);
         Ok(Arc::new(Self {
+            alerts: Mutex::new(alerts),
+            alert_notifications,
             host: RwLock::new(HostStatus::default()),
             host_epoch: std::sync::atomic::AtomicU64::new(0),
             telemetry,

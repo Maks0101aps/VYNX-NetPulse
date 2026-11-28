@@ -3,8 +3,7 @@ use super::*;
 impl Storage {
     pub(super) async fn init_infrastructure(&self) -> Result<()> {
         sqlx::raw_sql("CREATE TABLE IF NOT EXISTS host_samples(id INTEGER PRIMARY KEY,timestamp INTEGER NOT NULL,cpu_percent REAL,memory_percent REAL,swap_percent REAL);
-        CREATE INDEX IF NOT EXISTS host_samples_time ON host_samples(timestamp);
-        PRAGMA user_version=3;").execute(&self.pool).await?;
+        CREATE INDEX IF NOT EXISTS host_samples_time ON host_samples(timestamp);").execute(&self.pool).await?;
         Ok(())
     }
     pub async fn host_sample(&self, s: &HostSample) -> Result<()> {
@@ -60,7 +59,7 @@ mod tests {
         };
         db.save_settings(&preferences).await.unwrap();
         // Reproduce schema 2 by removing only the newly added infrastructure table.
-        sqlx::raw_sql("DROP TABLE host_samples; PRAGMA user_version=2;")
+        sqlx::raw_sql("DROP TABLE host_samples; DROP TABLE alert_config; DROP TABLE alert_events; PRAGMA user_version=2;")
             .execute(&db.pool)
             .await
             .unwrap();
@@ -76,7 +75,7 @@ mod tests {
             .fetch_one(&upgraded.pool)
             .await
             .unwrap();
-        assert_eq!(version, 3);
+        assert_eq!(version, 4);
         sqlx::query("PRAGMA user_version=99")
             .execute(&upgraded.pool)
             .await
