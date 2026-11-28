@@ -1,0 +1,17 @@
+diff --git a/dist/uPlot.esm.js b/dist/uPlot.esm.js
+index 87473c9cfb3366f57883cb803114a87c64d4b6b8..5837b667906797e34038c4f8ff88cd05e197898c 100644
+--- a/dist/uPlot.esm.js
++++ b/dist/uPlot.esm.js
+@@ -439,7 +439,11 @@ function _rangeNum(_min, _max, cfg) {
+ }
+ 
+ // alternative: https://stackoverflow.com/a/2254896
+-const numFormatter = new Intl.NumberFormat(domEnv ? nav.language : 'en-US');
++// WebKitGTK may report a POSIX locale (e.g. C) instead of a valid BCP 47 tag.
++const numFormatter = (() => {
++	try { return new Intl.NumberFormat(domEnv ? nav.language : 'en-US'); }
++	catch { return new Intl.NumberFormat('en-US'); }
++})();
+ const fmtNum = val => numFormatter.format(val);
+ 
+ const M = Math;

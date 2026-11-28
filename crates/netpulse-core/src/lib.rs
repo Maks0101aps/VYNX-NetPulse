@@ -305,7 +305,8 @@ impl Engine {
         Ok(devices)
     }
     pub async fn rename_device(&self, ip: &str, interface: &str, name: &str) -> Result<(), String> {
-        if name.trim().is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
+        if name.trim().is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control)
+        {
             return Err("Device name must contain 1–80 characters".into());
         }
         let _guard = self.inventory_lock.lock().await;

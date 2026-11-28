@@ -3,4 +3,5 @@ packages:
   - packages/*
 allowBuilds:
   esbuild: true
-
+patchedDependencies:
+  uplot@1.6.32: patches/uplot@1.6.32.patch

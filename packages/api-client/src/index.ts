@@ -146,11 +146,18 @@ export function subscribe(
   onStatus: (connected: boolean) => void,
 ): () => void {
   let latest: Snapshot | undefined;
+  let pending: Partial<Snapshot> = {};
+  let stopped = false;
   const deliver = (patch: Partial<Snapshot>) => {
+    if (stopped) return;
+    // Tauri can emit patches before the view subscribes; never expose an incomplete state.
+    if (!latest && (!patch.devices || !patch.events || !patch.limitations)) {
+      pending = { ...pending, ...patch };
+      return;
+    }
     latest = { ...latest, ...patch } as Snapshot;
     onData(latest);
   };
-  let stopped = false;
   let socket: WebSocket | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let unlisten: (() => void) | undefined;
@@ -161,8 +168,22 @@ export function subscribe(
           onStatus(true);
           deliver(e.payload);
         });
-        if (stopped) off();
-        else unlisten = off;
+        if (stopped) {
+          off();
+          return;
+        }
+        unlisten = off;
+        // Register first, then seed. Buffer updates while IPC is in flight so no change is lost.
+        const seed = await request<Snapshot>("snapshot");
+        if (stopped) return;
+        const buffered = latest ?? pending;
+        latest =
+          (buffered.timestamp ?? 0) > seed.timestamp
+            ? { ...seed, ...buffered }
+            : seed;
+        pending = {};
+        onData(latest);
+        onStatus(true);
       })
       .catch(() => onStatus(false));
   } else {

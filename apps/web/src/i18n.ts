@@ -1,5 +1,5 @@
 export const uk: Record<string, string> = {
- "Neighbor cache entries":"Записи кешу сусідів",
+  "Neighbor cache entries": "Записи кешу сусідів",
   Workspace: "Робочий простір",
   "Local-first. Private by design.": "Локально. Приватність за задумом.",
   "Checks use OS routing": "Перевірки використовують системну маршрутизацію",

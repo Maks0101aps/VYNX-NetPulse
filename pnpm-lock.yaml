@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  uplot@1.6.32: 7d88ba34e9be870873c8b4b3b0fecc4e9ca316a0e9ddbd1e0e171fbbd40d780d
+
 importers:
 
   .: {}
@@ -33,7 +36,7 @@ importers:
         version: 5.59.1
       uplot:
         specifier: ^1.6.31
-        version: 1.6.32
+        version: 1.6.32(patch_hash=7d88ba34e9be870873c8b4b3b0fecc4e9ca316a0e9ddbd1e0e171fbbd40d780d)
     devDependencies:
       '@sveltejs/vite-plugin-svelte':
         specifier: ^5.0.0
@@ -73,7 +76,7 @@ importers:
         version: 5.59.1
       uplot:
         specifier: ^1.6.31
-        version: 1.6.32
+        version: 1.6.32(patch_hash=7d88ba34e9be870873c8b4b3b0fecc4e9ca316a0e9ddbd1e0e171fbbd40d780d)
 
 packages:
 
@@ -1471,7 +1474,7 @@ snapshots:
 
   typescript@5.7.3: {}
 
-  uplot@1.6.32: {}
+  uplot@1.6.32(patch_hash=7d88ba34e9be870873c8b4b3b0fecc4e9ca316a0e9ddbd1e0e171fbbd40d780d): {}
 
   vite@6.4.6(jiti@2.7.0)(lightningcss@1.33.0):
     dependencies:

@@ -212,7 +212,7 @@
   }
   function exportCsv() {
     const csv =
-      "timestamp,interface,download_bytes_per_second,upload_bytes_per_second,latency_ms,packet_loss_percent\n" +
+      "timestamp,interface,download_bytes_per_second,upload_bytes_per_second,received_bytes,transmitted_bytes\n" +
       samples
         .map((s) =>
           [
@@ -220,8 +220,8 @@
             `"${s.interface.replaceAll('"', '""')}"`,
             s.download ?? "",
             s.upload ?? "",
-            s.latency ?? "",
-            s.packet_loss ?? "",
+            s.received,
+            s.transmitted,
           ].join(","),
         )
         .join("\n");
@@ -233,6 +233,14 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   onMount(() => {
+    const reportError = (event: ErrorEvent) => {
+      error = event.message || "Unexpected interface error";
+    };
+    const reportRejection = (event: PromiseRejectionEvent) => {
+      error = String(event.reason?.message ?? event.reason);
+    };
+    window.addEventListener("error", reportError);
+    window.addEventListener("unhandledrejection", reportRejection);
     load();
     const media = matchMedia("(prefers-color-scheme: light)");
     const theme = () =>
@@ -254,6 +262,11 @@
         if (s.diagnostic && diagnostic?.timestamp !== s.diagnostic.timestamp) {
           diagnostic = s.diagnostic;
           void loadHistory(activeName ?? "", range);
+        }
+        if (!s.diagnostic && diagnostic) {
+          diagnostic = null;
+          diagnosticSamples = [];
+          ++historyGeneration;
         }
         const i = s.interfaces.find((i) => i.name === activeName);
         if (i) {
@@ -285,6 +298,8 @@
       (v) => (connected = v),
     );
     return () => {
+      window.removeEventListener("error", reportError);
+      window.removeEventListener("unhandledrejection", reportRejection);
       off();
       clearTimeout(toastTimer);
       media.removeEventListener("change", theme);
