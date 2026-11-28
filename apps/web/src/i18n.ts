@@ -381,4 +381,50 @@ export const uk: Record<string, string> = {
     "Точки монтування можуть використовувати спільне сховище; обсяги не підсумовуються. Історія дисків і температура не збираються.",
   "Collected every five seconds without enumerating processes or reading file contents. CPU needs two readings. History contains up to 601 averaged points and retains at most 100,000 samples within the retention setting.":
     "Збір кожні п’ять секунд без переліку процесів і читання вмісту файлів. CPU потребує двох вимірювань. Історія містить до 601 усередненої точки та зберігає до 100 000 вимірювань у межах налаштованого терміну.",
+  "Alert rules and history": "Правила сповіщень та історія",
+  "Local rules · No external delivery":
+    "Локальні правила · Без зовнішнього надсилання",
+  "Add rule": "Додати правило",
+  "Save rules": "Зберегти правила",
+  "Alert rules saved": "Правила сповіщень збережено",
+  "No alert rules": "Немає правил сповіщень",
+  "New alert rule": "Нове правило сповіщень",
+  "Not saved": "Не збережено",
+  "Remove rule": "Видалити правило",
+  "Rule name": "Назва правила",
+  Metric: "Метрика",
+  "CPU pressure": "Високе завантаження CPU",
+  "Trigger at (%)": "Спрацювання при (%)",
+  "Recover at (%)": "Відновлення при (%)",
+  "Duration (seconds)": "Тривалість (секунди)",
+  "Enable rule": "Увімкнути правило",
+  "Disk capacity used": "Використання диска",
+  "Firing since": "Спрацювало о",
+  "Pending since": "Очікування з",
+  "Waiting for fresh data": "Очікування свіжих даних",
+  "Alert history": "Історія сповіщень",
+  Latest: "Останні",
+  Time: "Час",
+  Transition: "Перехід",
+  Value: "Значення",
+  "Trigger / recovery": "Спрацювання / відновлення",
+  "No alert transitions in this page":
+    "На цій сторінці немає переходів сповіщень",
+  "Older events": "Старіші події",
+  Page: "Сторінка",
+  Normal: "Норма",
+  Pending: "Очікування",
+  Firing: "Спрацювало",
+  Recovered: "Відновлено",
+  Cancelled: "Скасовано",
+  "Unsaved changes · Monitoring uses saved rules":
+    "Незбережені зміни · Моніторинг використовує збережені правила",
+  "Add a rule to monitor CPU, memory, swap or a selected filesystem.":
+    "Додайте правило для CPU, пам’яті, swap або вибраної файлової системи.",
+  "Rules use fresh core-host measurements. The threshold must stay exceeded for the configured duration; recovery uses a lower threshold. Missing data is unknown, not healthy.":
+    "Правила використовують свіжі метрики хоста ядра. Перевищення порогу має тривати заданий час; для відновлення діє нижчий поріг. Відсутність даних означає невідомий стан, а не норму.",
+  "History retains up to 10,000 transitions within your retention setting. Editing or disabling a firing rule records cancellation. Restarting the core starts a fresh evaluation; clearing history preserves rules and current monitoring state.":
+    "Історія зберігає до 10 000 переходів у межах налаштованого терміну. Зміна чи вимкнення активного правила записує скасування. Перезапуск ядра починає нову оцінку; очищення історії зберігає правила та поточний стан моніторингу.",
+  "Desktop notifications follow the existing opt-in setting. Web keeps alerts in this dashboard; email, chat services and webhooks are not contacted.":
+    "Системні сповіщення Desktop залежать від налаштування дозволу. У Web сповіщення залишаються на цій панелі; пошта, чати й вебхуки не використовуються.",
 };
