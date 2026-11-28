@@ -16,12 +16,13 @@
   import { bytes, time, download, csvCell } from "./telemetry/format";
   import { uk } from "./i18n";
   import Agents from "./Agents.svelte";
+  import Docker from "./Docker.svelte";
   let {
     language = "en",
     light = false,
   }: { language?: string; light?: boolean } = $props();
   const t = (s: string) => (language === "uk" ? (uk[s] ?? s) : s);
-  let tab = $state<"host" | "agents">("host");
+  let tab = $state<"host" | "agents" | "docker">("host");
   let status = $state<HostStatus | null>(null);
   let history = $state<HostHistoryPoint[]>([]);
   let error = $state("");
@@ -147,9 +148,19 @@
   >
     <HardDrive size={15} />{t("Remote agents")}
   </button>
+  <button
+    class:active-tab={tab === "docker"}
+    role="tab"
+    aria-selected={tab === "docker"}
+    onclick={() => (tab = "docker")}
+  >
+    <MemoryStick size={15} />{t("Docker")}
+  </button>
 </div>
 {#if tab === "agents"}
   <Agents {language} {light} />
+{:else if tab === "docker"}
+  <Docker {language} {light} />
 {:else}
 <div class="host-toolbar">
   <span class="badge">{t("Core host")}</span>

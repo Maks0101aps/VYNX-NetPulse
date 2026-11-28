@@ -2,6 +2,7 @@ export type * from "./telemetry";
 export type * from "./infrastructure";
 export type * from "./alerts";
 export type * from "./agents";
+export type * from "./docker";
 export interface Interface {
   name: string;
   kind: string;
@@ -100,6 +101,10 @@ const routes: Record<string, [string, string]> = {
   agent_issue_token: ["POST", "agents/token"],
   agent_revoke_token: ["POST", "agents/revoke"],
   agent_history: ["GET", "agents/history"],
+  docker_status: ["GET", "docker"],
+  docker_config: ["GET", "docker/config"],
+  save_docker_config: ["PUT", "docker/config"],
+  container_history: ["GET", "docker/history"],
   alert_status: ["GET", "alerts"],
   save_alert_rules: ["PUT", "alerts/rules"],
   alert_history: ["GET", "alerts/history"],

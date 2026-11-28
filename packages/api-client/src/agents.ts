@@ -1,4 +1,5 @@
 import type { HostSample } from "./infrastructure";
+import type { DockerStatus } from "./docker";
 
 export interface AgentPublicConfig {
   id: string;
@@ -54,6 +55,7 @@ export interface AgentNodeStatus {
   reports_received: number;
   host: HostSample | null;
   interfaces: AgentInterfaceSummary[];
+  containers: DockerStatus | null;
   error: string | null;
 }
 

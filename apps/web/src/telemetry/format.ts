@@ -40,6 +40,8 @@ export const statusName = (s: string) =>
     disabled: "Disabled",
     starting: "Starting",
     listening: "Listening",
+    connected: "Connected",
+    unavailable: "Unavailable",
     error: "Error",
     limited: "Limited",
     credentials_required: "Credentials required",

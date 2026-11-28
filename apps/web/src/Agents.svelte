@@ -540,6 +540,32 @@
           </table>
         </div>
       {/if}
+      {#if selectedNode.containers?.containers.length}
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>{t("Container")}</th>
+                <th>{t("Image")}</th>
+                <th>{t("Status")}</th>
+                <th>{t("CPU")}</th>
+                <th>{t("Memory")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each selectedNode.containers.containers as c (c.id)}
+                <tr>
+                  <td class="mono">{c.name}</td>
+                  <td class="mono small-text">{c.image}</td>
+                  <td><span class="badge" class:ok={c.state === "running"}>{c.state}</span></td>
+                  <td class="mono">{c.cpu_percent == null ? "—" : `${c.cpu_percent.toFixed(1)}%`}</td>
+                  <td class="mono">{bytes(c.memory_usage)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
     </section>
   {/if}
 {/if}
