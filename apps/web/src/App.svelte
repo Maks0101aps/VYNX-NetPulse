@@ -46,6 +46,7 @@
     type Diagnostic,
   } from "@netpulse/api-client";
   import { uk } from "./i18n";
+  import { version as VERSION } from "../../../package.json";
   import { modalFocus } from "./modal-focus";
   let page = $state("Overview");
   let collapsed = $state(false);
@@ -416,7 +417,7 @@
         <span class:online={connected} class="status-dot"
         ></span>{#if !collapsed}<span>
             {t(connected ? "Connected to core" : "Core disconnected")}<small>
-              v0.1.0
+              v{VERSION}
             </small>
           </span>{/if}<button
           class="icon-button collapse"
@@ -1209,9 +1210,9 @@
               </section>
               <section class="panel settings-panel about">
                 <span class="brand-mark"><Activity size={23} /></span>
-                <h2>VYNX NetPulse <span class="badge">0.1.0</span></h2>
+                <h2>VYNX NetPulse <span class="badge">{VERSION}</span></h2>
                 <p>{t("All-in-One Network Intelligence Platform.")}</p>
-                <p>{t("Local-first · No telemetry · Apache 2.0")}</p>
+                <p>{t("Local-first · No usage tracking · Apache 2.0")}</p>
                 <small>© 2026 VYNX Technology</small>
               </section>
             </div>
@@ -1219,8 +1220,10 @@
         {/if}
       {/if}
       <footer>
-        <span>VYNX NetPulse <span class="muted">/</span> 0.1.0</span><span>
-          <Shield size={12} />{t("Local-first · No telemetry · Apache 2.0")}
+        <span>VYNX NetPulse <span class="muted">/</span> {VERSION}</span><span>
+          <Shield size={12} />{t(
+            "Local-first · No usage tracking · Apache 2.0",
+          )}
         </span>
       </footer>
     </main>

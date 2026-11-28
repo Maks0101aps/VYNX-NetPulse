@@ -2,13 +2,17 @@
 
 **Your network. Full visibility.**
 
-All-in-One Network Intelligence Platform by **VYNX Technology**. Version **0.1.0 — Network Foundation** is a local-first Rust application with a shared Svelte interface for Linux, Windows and the browser. It has no account requirement, advertising, subscription or telemetry.
+All-in-One Network Intelligence Platform by **VYNX Technology**. Version **0.2.0 — Traffic Intelligence** is a local-first Rust application with a shared Svelte interface for Linux, Windows and the browser. It has no account requirement, advertising, subscription or vendor usage tracking.
 
 NetPulse measures the host on which its core runs. Monitor only infrastructure you own or are authorized to administer.
 
 ![NetPulse overview with network identifiers masked](assets/overview.png)
 
 ## What works
+
+- UDP collection of NetFlow v5/v9, IPFIX and sFlow v5 from explicitly allowed exporters.
+- Traffic by endpoint, protocol and observed path, equal-window period comparisons, filters, pagination, CSV and JSON exports.
+- Read-only SNMPv3 authPriv polling with SHA-256 or SHA-1 authentication and AES-128 privacy, real IF-MIB interface discovery, Counter64 history and reset-aware speeds.
 
 - Real interface counters, IPv4/IPv6 addresses, MAC addresses where available, bandwidth and session traffic.
 - A live overview, traffic and diagnostic history, interface selection and CSV export.
@@ -21,6 +25,65 @@ NetPulse measures the host on which its core runs. Monitor only infrastructure y
 - A Tauri 2 application running its own embedded core, with native window controls, a tray menu and optional native notifications. It does not start an HTTP server.
 
 Infrastructure, Security and advanced Alerts are marked as future modules. There are no production mock metrics. Missing information is shown as unavailable rather than estimated.
+
+## Connect telemetry sources
+
+Open **Telemetry sources**. The UDP collector and all SNMP polling are **disabled by default**. Nothing is scanned or automatically contacted to discover equipment.
+
+### Flow exporters
+
+1. Set the collector's **Listen address** to an IP assigned to this computer and an unprivileged UDP port, for example `192.168.1.20:2055`. Use `127.0.0.1:2055` for a local exporter. IPv6 listeners use `[address]:port` notation.
+2. Add each permitted router or switch using its actual sender IP and a descriptive name. Up to 32 explicit addresses are supported; there is no allow-all fallback.
+3. Enable UDP collection and save. Check that the runtime state is **Listening**. A bind error is displayed instead of pretending collection has started.
+4. Configure the authorized device to send NetFlow v5/v9, IPFIX or sFlow v5 to that collector address and port. Configure the host firewall to permit that UDP traffic only from the intended management network. Exporter configuration depends on the device and firmware.
+5. Open **Flows**. Choose an exporter, endpoint IP, protocol, port and period. Click a path endpoint to filter it. Device details also link to the exported observations for that IP.
+
+The HTTP dashboard remains loopback-only. Enabling a LAN **UDP** listener does not expose the Web server. Desktop uses its embedded core and can receive exports without starting a separate server.
+
+UDP exporters are not authenticated or encrypted by this release. The sender allowlist is an IP filter, not proof of identity; use a trusted management network. Exporting the same traffic from several devices can produce overlapping observations. NetPulse does not claim that summing them yields unique whole-network consumption.
+
+**Measurement semantics:**
+
+- NetFlow/IPFIX byte and packet counters are stored **as reported**, without multiplying unknown or reported sampling factors. A missing sampling rate is shown explicitly. Application protocols are not guessed from port numbers.
+- sFlow is a packet-sampling source. Sampled frame/packet bytes and their known sampling factor produce a separate **estimate**. These estimates are not added to flow-counter totals. Multiple descriptions of the same packet in one sFlow sample are counted once.
+- Charts and comparisons use **collector receipt time**. Late delivery can shift observations between periods. A zero in an empty chart bucket means no exported observations were received there, not proof of zero link traffic. The previous period has the same duration; no percentage is invented when its reported-byte baseline is zero.
+- Endpoint statistics show reported sent/received bytes separately from sampled estimates. Endpoints identify IP addresses, not a guaranteed unique physical device. Flow paths represent observed communications, not switch wiring.
+- **Export page CSV** exports the currently displayed records; **JSON** exports the displayed analytics and record page. Each page contains at most 100 records through the API, 50 in the UI. Endpoint/path summaries show their top 20 and protocol summaries their top 32.
+
+**Supported decoding boundary:** NetFlow v5 records; v9 and IPFIX data templates with standard IPv4/IPv6 endpoints, unsigned delta byte/packet counters, ports, protocol and interface indexes; IPFIX variable-length and enterprise fields are bounded and skipped when not interpreted. Total-counter-only or enterprise-only records are not treated as deltas. Options templates are identified but their metrics and sampling configuration are not applied to data records. Missing applicable templates and unsupported structures are counted, not replaced with fabricated values.
+
+Templates are isolated by sender socket, protocol version and observation domain. The cache holds at most 64 sessions, 256 templates per session and 128 fields per template; templates expire after 30 minutes. Older template definitions cannot overwrite newer layouts, and records older than their applicable layout are skipped. A v9 uptime regression invalidates its templates conservatively. A recent-datagram cache suppresses duplicates within a bounded 120-second/1,024-entry window. The receiver accepts at most 2,048 decoded records per datagram and uses a bounded queue of 32 batches; overload/storage drops are visible in source status.
+
+sFlow supports compact/expanded flow samples, raw Ethernet headers with up to two VLAN tags, IPv4/IPv6 headers with bounded extension traversal, and sampled IPv4/IPv6 records. Counter samples and other enterprise structures are skipped. Only normalized endpoints, ports and traffic metadata are stored. Packet header/payload bytes are discarded and the receive buffer is cleared after decoding; there is no payload capture or export.
+
+### SNMPv3 router and switch interfaces
+
+1. Configure a **read-only SNMPv3 authPriv** user on your authorized device. Prefer SHA-256 authentication with AES-128 privacy; SHA-1 is available for compatible older equipment. This release does not offer SNMPv1/v2c, noAuthNoPriv, MD5 or DES modes.
+2. Add the literal device IP, UDP port, username, optional context and polling interval, then save the disabled profile. Up to 8 profiles are supported; polling intervals are 5–300 seconds.
+3. Choose **Unlock credentials** and enter its two passphrases. Passphrases remain in process memory, are never stored in SQLite, and are never returned by the API. Restarting the application requires re-entry; **Forget credentials** stops that profile's polling until credentials are supplied again.
+4. Choose **Discover interfaces**, select up to 16 interface indexes (or enter them explicitly), enable polling and save. Discovery is a bounded IF-MIB query, not a network scan. Unsaved profile edits must be saved before credential/discovery actions.
+5. The first successful poll records counters. Rates require a second continuous reading with verified uptime and counter-discontinuity metadata. Missing Counter64 objects, resets, restarts and unavailable metadata produce unavailable rates, not spikes. The interface **History** action opens its stored measurements.
+
+Grant the SNMP account access only to the necessary read-only subtrees:
+
+| Object | OID |
+| --- | --- |
+| `sysUpTime.0` | `1.3.6.1.2.1.1.3.0` |
+| `ifDescr` discovery fallback | `1.3.6.1.2.1.2.2.1.2` |
+| `ifOperStatus` | `1.3.6.1.2.1.2.2.1.8` |
+| `ifName`, `ifHCInOctets`, `ifHCOutOctets`, `ifHighSpeed`, `ifCounterDiscontinuityTime` | `1.3.6.1.2.1.31.1.1.1` (columns 1, 6, 10, 15, 19) |
+
+SNMP measures the selected equipment interfaces; it does not attribute router-interface totals to client devices. No SET requests or arbitrary OIDs are exposed. Changing one profile or its credentials preserves unrelated pollers and the running flow collector. Collector counters reset only on collector reconfiguration or application restart.
+
+### Existing installations and storage bounds
+
+Stop 0.1.0 before opening its database with 0.2.0. Back up the SQLite database before upgrading. Schema version 2 adds telemetry tables while preserving existing preferences, custom device names and host history; newer unknown schemas are rejected. A migration regression test verifies preservation of existing settings and samples.
+
+The shared retention setting applies to telemetry, with additional hard limits of **200,000 flow records** and **200,000 router-interface samples**. High-volume collection can evict old rows before the requested retention duration. The Flows page shows retained counts and the oldest retained observation, and flags the row limit. Comparisons describe available observations, not guaranteed exporter/network coverage. Clear history removes flow/router measurements together with host traffic, diagnostics and events while preserving public source configuration and device names; pending pre-clear telemetry batches are discarded.
+
+Collection and SNMP work run independently of host metrics. Flow analytics refresh every five seconds only while its page is active/visible; source status refreshes about every two seconds. The dashboard's host counters keep their approximately one-second cadence.
+
+Protocol references: [NetFlow v9 (RFC 3954)](https://www.rfc-editor.org/rfc/rfc3954), [IPFIX (RFC 7011)](https://www.rfc-editor.org/rfc/rfc7011), [IF-MIB (RFC 2863)](https://www.rfc-editor.org/rfc/rfc2863), [sFlow v5](https://sflow.org/sflow_version_5.txt).
 
 ## Requirements
 
@@ -101,7 +164,7 @@ Distribute the server binary together with `apps/web/dist`, or set `NETPULSE_WEB
 
 Settings are stored in SQLite. Sampling is configurable from 1–60 seconds; retention from 1–90 days. Inventory and route information refresh about every 15 seconds. Traffic history queries return at most 601 aggregated points; diagnostic queries return at most 600 runs. Events and diagnostic records are additionally capped at 10,000 entries. Unnamed device observations expire with the selected retention period; custom names are preserved.
 
-**Clear history** deletes traffic, diagnostics and events, while preserving device names and preferences. Collection continues, so new samples appear after clearing. Stop the application before backing up its database; while it runs, SQLite may also use `-wal` and `-shm` files.
+**Clear history** deletes traffic, diagnostics, events and telemetry measurements, while preserving device names and preferences. Collection continues, so new samples appear after clearing. Stop the application before backing up its database; while it runs, SQLite may also use `-wal` and `-shm` files.
 
 ## Measurement boundaries
 
@@ -110,14 +173,14 @@ Settings are stored in SQLite. Sampling is configurable from 1–60 seconds; ret
 - Diagnostics run only after the user supplies a target. They use the OS routing table, independently of the selected dashboard interface. A successful check describes that target at that time, not guaranteed global Internet health. DNS may resolve IPv4 or IPv6. HTTPS uses certificate validation and does not follow redirects. Some hosts block ICMP or reject HEAD requests; these are visible results, not application errors.
 - Latency history stores individual diagnostic runs rather than repeating an old measurement every second. Jitter is the mean absolute difference between consecutive successful probe times. Windows `time<1ms` is represented by a 1 ms upper bound. Localized Windows ping output may provide reachability without a parseable latency; the latter remains unavailable.
 - Linux Wi-Fi uses `iw ... link` without rescanning. Windows Wi-Fi uses `netsh wlan show interfaces`; unrecognized localized output is explicitly unavailable. Fields not supplied by the OS stay unavailable. An OS signal percentage is never converted into a fabricated dBm value. Wi-Fi information can lag selection by one inventory interval.
-- Interface status on Linux follows the OS operational state. On Windows 0.1.0 reports status as unknown when no verified operational-state source is present; traffic counters and addresses still work. Interface classification uses documented adapter naming conventions and is not device-type detection.
+- Interface status on Linux follows the OS operational state. On Windows the local host adapter reports status as unknown when no verified operational-state source is present; traffic counters and addresses still work. Interface classification uses documented adapter naming conventions and is not device-type detection.
 - The tracked uPlot patch falls back to English number formatting when WebKitGTK reports an invalid POSIX locale such as `C`. Graph data is aggregated for larger time ranges. Drag horizontally to zoom; double-click to reset. The live stream omits unchanged inventory/event lists. Tables are limited by the OS inventory collector to 4,096 observations per refresh; virtualization is not yet implemented for unusually large inventories.
 
 ## Security and self-hosting
 
 The default server accepts only loopback hosts, enforces same-origin browser requests, limits request bodies, validates settings and diagnostic targets, uses parameterized SQL, and applies a Content Security Policy. Diagnostic processes receive argument arrays rather than shell strings. Desktop IPC is restricted to the main local window; no general shell or filesystem access is exposed to the frontend.
 
-There are no background external connectivity checks. Diagnostics contact only the user-requested host and the local gateway. The application does not collect packet payloads or private message contents.
+There are no automatic external connectivity checks. Diagnostics contact only the user-requested host and the local gateway. SNMP contacts only explicitly configured, enabled profiles with unlocked credentials; the flow collector only receives permitted exports. The application does not collect packet payloads or private message contents.
 
 Remote HTTP binding is deliberately disabled in this release because built-in user authentication and TLS are not implemented. For a personal remote server, keep NetPulse bound to loopback and use an authenticated SSH tunnel:
 
@@ -134,11 +197,16 @@ pnpm check
 pnpm test
 pnpm build
 cargo fmt --all -- --check
-cargo test -p netpulse-common -p netpulse-storage -p netpulse-core -p netpulse-server
+cargo test --workspace --exclude netpulse-desktop
 cargo build -p netpulse-server
 node scripts/smoke.mjs
+node scripts/telemetry-smoke.mjs
+# Optional on Linux with Net-SNMP snmpd installed:
+bash scripts/check-snmp.sh
 cargo check -p netpulse-desktop
 ```
+
+The telemetry tests cover bounded malformed input, per-session template isolation, stale template rejection, options-template reuse, duplicate suppression, sampling semantics and real UDP lifecycle. `telemetry-smoke.mjs` checks all four wire formats through the real collector/API and database restart. `check-snmp.sh` starts an isolated loopback Net-SNMP agent with public dummy test credentials and checks SHA-256/AES-128 discovery, Counter64 rates and history; it never changes system SNMP configuration. Net-SNMP is a test dependency, not an application runtime requirement.
 
 The frontend regression test covers desktop initialization when stream patches arrive before the initial IPC snapshot. The Rust tests cover counter resets, target validation, ping parsing, retention/aggregation and destructive history clearing. The integration smoke check starts a real server with a temporary database and tests OS metrics, WebSocket delivery, API input/origin guards, localhost diagnostics, persistence across restart and preservation of preferences/device names during clearing. It never sweeps the network and removes its temporary data on exit. It selects an available loopback port.
 
@@ -152,20 +220,21 @@ apps/desktop/src-tauri/      Tauri 2 embedded-core host, tray and notifications
 crates/netpulse-common/     Shared Rust models and validation
 crates/netpulse-core/       Metrics, OS adapters, inventory and diagnostics
 crates/netpulse-storage/    SQLx + SQLite persistence and retention
+crates/netpulse-telemetry/  Flow decoders, bounded collector and SNMPv3 workers
 crates/netpulse-server/     Tokio + Axum REST, WebSocket and static server
 packages/api-client/        Typed Web and Tauri transport adapters
 packages/ui/                Lazy uPlot charts and Cytoscape topology
 scripts/smoke.mjs           Real-backend integration check
 ```
 
-The core has no UI dependency. Desktop and server share the same Rust engine and SQLite implementation. The frontend chooses its transport at runtime; pages and business logic are not duplicated. PostgreSQL, remote agents and packet inspection are outside this release.
+The core has no UI dependency. Desktop and server share the same Rust engine and SQLite implementation. The frontend chooses its transport at runtime; pages and business logic are not duplicated. PostgreSQL, remote agents, payload inspection and authenticated remote HTTP administration are outside this release. Equipment-specific configuration still needs validation on the chosen hardware; protocol interoperability tests do not certify every vendor or firmware.
 
 ## Roadmap
 
 | Version | Direction |
 | --- | --- |
 | 0.1 | Network Foundation: local metrics, inventory, diagnostics and history |
-| 0.2 | Traffic Intelligence: authorized router integrations, SNMPv3, flow telemetry |
+| 0.2 | Traffic Intelligence: SNMPv3, NetFlow/IPFIX/sFlow, endpoint analytics and flow visualization (implemented) |
 | 0.3 | Infrastructure: lightweight agent, servers, containers, alerts and authenticated remote access |
 | 0.4 | Advanced analytics: topology, Wi-Fi heatmaps, historical comparisons and reports |
 | 0.5 | Intelligence: anomalies, correlation and optional local AI |

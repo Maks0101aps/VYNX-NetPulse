@@ -2,6 +2,33 @@
 
 Changes follow Semantic Versioning and Conventional Commits.
 
+## 0.2.0 — 2026-11-28
+
+### Added
+
+- Opt-in, allowlisted UDP collection for NetFlow v5/v9, IPFIX and sFlow v5; bounded template caches, duplicate detection, visible parse/template/overload counters and metadata-only persistence.
+- Read-only SNMPv3 authPriv profiles using SHA-256/SHA-1 and AES-128, bounded IF-MIB discovery, Counter64 polling, reset-aware speeds and router-interface history.
+- Separate flow-counter totals and sFlow estimates, endpoint/protocol/path summaries, equal-period comparison, source/IP/protocol/port filters and paginated CSV/JSON export.
+- Shared Desktop/Web source configuration and flow pages, source health, interactive communication paths, device-to-flow links and English/Ukrainian labels.
+- SQLite schema migration preserving 0.1.0 preferences/history, bounded telemetry storage and clear-history generation guards.
+- Real UDP/API/restart tests, optional localhost Net-SNMP interoperability checks and expanded Linux/Windows CI.
+
+### Fixed
+
+- Unrelated SNMP configuration/credential changes preserve collector sessions and unaffected pollers.
+- Options-template reuse and older template messages cannot silently reinterpret flow records.
+- sFlow samples with several descriptions of the same packet are counted once; sampled payloads are discarded.
+- Low-bandwidth chart scales retain useful precision, and short desktop windows can scroll the navigation.
+- New telemetry API validation errors are returned as JSON; credential-format errors never echo submitted values.
+
+### Boundaries
+
+- UDP source filtering is not authentication; use a trusted management network.
+- SNMP credentials are session-only and must be supplied again after restart.
+- Flow totals are exporter observations, not deduplicated whole-network billing totals. Unsupported template fields/options do not produce invented data.
+- Raw flow and router histories each retain at most 200,000 rows in addition to the selected time retention.
+- Remote HTTP administration, agents, infrastructure monitoring and advanced alerts remain future releases.
+
 ## 0.1.0 — 2026-11-28
 
 ### Added

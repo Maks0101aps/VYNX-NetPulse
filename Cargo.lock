@@ -2670,14 +2670,14 @@ dependencies = [
 
 [[package]]
 name = "netpulse-common"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "netpulse-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "netpulse-common",
  "netpulse-storage",
@@ -2691,7 +2691,7 @@ dependencies = [
 
 [[package]]
 name = "netpulse-desktop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "netpulse-common",
  "netpulse-core",
@@ -2704,7 +2704,7 @@ dependencies = [
 
 [[package]]
 name = "netpulse-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "netpulse-common",
@@ -2719,7 +2719,7 @@ dependencies = [
 
 [[package]]
 name = "netpulse-storage"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "netpulse-common",
  "serde_json",
@@ -2729,7 +2729,7 @@ dependencies = [
 
 [[package]]
 name = "netpulse-telemetry"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "netpulse-common",
  "netpulse-storage",
