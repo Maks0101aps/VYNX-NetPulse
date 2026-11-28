@@ -1,3 +1,4 @@
+mod telemetry;
 use netpulse_common::*;
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
@@ -21,8 +22,18 @@ impl Storage {
             .max_connections(1)
             .connect_with(opts)
             .await?;
+        let schema: i64 = sqlx::query_scalar("PRAGMA user_version")
+            .fetch_one(&pool)
+            .await?;
+        if schema > 2 {
+            return Err(sqlx::Error::Protocol(
+                "This database was created by a newer NetPulse version".into(),
+            ));
+        }
         sqlx::raw_sql("CREATE TABLE IF NOT EXISTS samples (id INTEGER PRIMARY KEY, timestamp INTEGER NOT NULL, interface TEXT NOT NULL, download REAL, upload REAL, latency REAL, packet_loss REAL, received INTEGER NOT NULL, transmitted INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS samples_time ON samples(interface,timestamp); CREATE TABLE IF NOT EXISTS devices (ip TEXT NOT NULL, interface TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(ip,interface)); CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, timestamp INTEGER NOT NULL, kind TEXT NOT NULL, message TEXT NOT NULL); CREATE TABLE IF NOT EXISTS diagnostics (id INTEGER PRIMARY KEY, timestamp INTEGER NOT NULL, data TEXT NOT NULL); CREATE INDEX IF NOT EXISTS diagnostics_time ON diagnostics(timestamp); CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL);").execute(&pool).await?;
-        Ok(Self { pool })
+        let storage = Self { pool };
+        storage.init_telemetry().await?;
+        Ok(storage)
     }
     pub async fn settings(&self) -> Result<Settings> {
         let s: Option<String> = sqlx::query_scalar("SELECT data FROM settings WHERE id=1")
@@ -136,6 +147,14 @@ impl Storage {
         sqlx::query("DELETE FROM events WHERE timestamp < ? OR id NOT IN (SELECT id FROM events ORDER BY id DESC LIMIT 10000)").bind(now()-days*86400).execute(&mut *tx).await?;
         sqlx::query("DELETE FROM diagnostics WHERE timestamp < ? OR id NOT IN (SELECT id FROM diagnostics ORDER BY id DESC LIMIT 10000)").bind(now()-days*86400).execute(&mut *tx).await?;
         sqlx::query("DELETE FROM devices WHERE json_extract(data,'$.name') IS NULL AND json_extract(data,'$.last_seen') < ?").bind(now()-days*86400).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM flows WHERE timestamp < ?")
+            .bind(now() - days * 86400)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM router_samples WHERE timestamp < ?")
+            .bind(now() - days * 86400)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -144,6 +163,10 @@ impl Storage {
         sqlx::query("DELETE FROM samples").execute(&mut *tx).await?;
         sqlx::query("DELETE FROM events").execute(&mut *tx).await?;
         sqlx::query("DELETE FROM diagnostics")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM flows").execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM router_samples")
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;

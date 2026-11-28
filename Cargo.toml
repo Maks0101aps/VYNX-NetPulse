@@ -9,6 +9,7 @@ edition = "2021"
 license = "Apache-2.0"
 
 [workspace.dependencies]
+netpulse-telemetry = { path = "crates/netpulse-telemetry" }
 netpulse-common = { path = "crates/netpulse-common" }
 netpulse-core = { path = "crates/netpulse-core" }
 netpulse-storage = { path = "crates/netpulse-storage" }

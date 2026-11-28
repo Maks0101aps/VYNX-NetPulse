@@ -1,4 +1,6 @@
+mod telemetry;
 use serde::{Deserialize, Serialize};
+pub use telemetry::*;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn now() -> i64 {
