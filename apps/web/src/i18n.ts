@@ -427,4 +427,41 @@ export const uk: Record<string, string> = {
     "Історія зберігає до 10 000 переходів у межах налаштованого терміну. Зміна чи вимкнення активного правила записує скасування. Перезапуск ядра починає нову оцінку; очищення історії зберігає правила та поточний стан моніторингу.",
   "Desktop notifications follow the existing opt-in setting. Web keeps alerts in this dashboard; email, chat services and webhooks are not contacted.":
     "Системні сповіщення Desktop залежать від налаштування дозволу. У Web сповіщення залишаються на цій панелі; пошта, чати й вебхуки не використовуються.",
+  "Remote agents": "Віддалені агенти",
+  "Token-authenticated push telemetry from lightweight netpulse-agent nodes.":
+    "Автентифіковане надсилання телеметрії від легких вузлів netpulse-agent.",
+  "Add agent": "Додати агента",
+  "Dedicated agent ingest listener": "Окремий слухач для агентів",
+  "Optional listener for Desktop or dedicated LAN agent traffic. netpulse-server also accepts /api/agents/ingest on its main port.":
+    "Необов’язковий порт для Desktop або окремого трафіку агентів. netpulse-server також приймає /api/agents/ingest на основному порту.",
+  "Enable dedicated listener": "Увімкнути окремий слухач",
+  "Rejected reports": "Відхилені звіти",
+  "No remote agents": "Віддалених агентів ще немає",
+  "Add an agent, save the configuration, issue a bearer token, and run netpulse-agent on the remote host.":
+    "Додайте агента, збережіть конфігурацію, створіть токен і запустіть netpulse-agent на віддаленому вузлі.",
+  "Agent ID": "ID агента",
+  "Agent name": "Назва агента",
+  "Web server 01": "Вебсервер 01",
+  "Allowed source IP (optional)": "Дозволений IP джерела (необов’язково)",
+  "Enable agent": "Увімкнути агента",
+  "Generate token": "Створити токен",
+  "Rotate token": "Оновити токен",
+  "Revoke token": "Відкликати токен",
+  "No token": "Без токена",
+  "Save configuration before issuing a token.":
+    "Збережіть конфігурацію перед створенням токена.",
+  "One-time agent token": "Одноразовий токен агента",
+  "Copy this token now. Only its SHA-256 hash is stored in SQLite; it cannot be shown again.":
+    "Скопіюйте токен зараз. У SQLite зберігається лише його SHA-256 хеш; повторно показати токен неможливо.",
+  "Copy token": "Копіювати токен",
+  "Agent configuration saved": "Конфігурацію агентів збережено",
+  "Agent token generated": "Токен агента створено",
+  "Agent token revoked": "Токен агента відкликано",
+  "Remove agent": "Видалити агента",
+  Hostname: "Ім’я хоста",
+  Reports: "Звіти",
+  "Agent resource history": "Історія ресурсів агента",
+  Waiting: "Очікування",
+  Online: "У мережі",
+  Stale: "Застаріло",
 };

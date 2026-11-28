@@ -1,0 +1,14 @@
+[package]
+name = "netpulse-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+netpulse-common.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+sysinfo = { version = "0.33", default-features = false, features = ["network", "system", "disk"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }

@@ -1,6 +1,7 @@
 export type * from "./telemetry";
 export type * from "./infrastructure";
 export type * from "./alerts";
+export type * from "./agents";
 export interface Interface {
   name: string;
   kind: string;
@@ -93,6 +94,12 @@ export const defaultSettings: Settings = {
   desktop_notifications: false,
 };
 const routes: Record<string, [string, string]> = {
+  agent_status: ["GET", "agents"],
+  agent_config: ["GET", "agents/config"],
+  save_agent_config: ["PUT", "agents/config"],
+  agent_issue_token: ["POST", "agents/token"],
+  agent_revoke_token: ["POST", "agents/revoke"],
+  agent_history: ["GET", "agents/history"],
   alert_status: ["GET", "alerts"],
   save_alert_rules: ["PUT", "alerts/rules"],
   alert_history: ["GET", "alerts/history"],

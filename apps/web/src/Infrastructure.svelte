@@ -15,11 +15,13 @@
   } from "@netpulse/api-client";
   import { bytes, time, download, csvCell } from "./telemetry/format";
   import { uk } from "./i18n";
+  import Agents from "./Agents.svelte";
   let {
     language = "en",
     light = false,
   }: { language?: string; light?: boolean } = $props();
   const t = (s: string) => (language === "uk" ? (uk[s] ?? s) : s);
+  let tab = $state<"host" | "agents">("host");
   let status = $state<HostStatus | null>(null);
   let history = $state<HostHistoryPoint[]>([]);
   let error = $state("");
@@ -128,6 +130,27 @@
   });
 </script>
 
+<div class="infra-tabs" role="tablist">
+  <button
+    class:active-tab={tab === "host"}
+    role="tab"
+    aria-selected={tab === "host"}
+    onclick={() => (tab = "host")}
+  >
+    <Cpu size={15} />{t("Core host")}
+  </button>
+  <button
+    class:active-tab={tab === "agents"}
+    role="tab"
+    aria-selected={tab === "agents"}
+    onclick={() => (tab = "agents")}
+  >
+    <HardDrive size={15} />{t("Remote agents")}
+  </button>
+</div>
+{#if tab === "agents"}
+  <Agents {language} {light} />
+{:else}
 <div class="host-toolbar">
   <span class="badge">{t("Core host")}</span>
   <span class="small-text">
@@ -300,8 +323,31 @@
     "Collected every five seconds without enumerating processes or reading file contents. CPU needs two readings. History contains up to 601 averaged points and retains at most 100,000 samples within the retention setting.",
   )}
 </p>
+{/if}
 
 <style>
+  .infra-tabs {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 18px;
+    flex-wrap: wrap;
+  }
+  .infra-tabs button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .infra-tabs button.active-tab {
+    color: var(--green);
+    border-color: #29c9a344;
+    background: #1d6d5424;
+  }
   .host-toolbar,
   .host-actions,
   .host-chart-tools,

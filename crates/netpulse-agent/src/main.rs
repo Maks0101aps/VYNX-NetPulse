@@ -1,0 +1,331 @@
+use netpulse_common::*;
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+use sysinfo::{Disks, Networks, System};
+
+struct Config {
+    server: String,
+    agent_id: String,
+    token: String,
+    interval_secs: u64,
+    ca_cert: Option<PathBuf>,
+    once: bool,
+}
+
+fn parse_args() -> Result<Option<Config>, String> {
+    let mut server = std::env::var("NETPULSE_AGENT_SERVER").ok();
+    let mut agent_id = std::env::var("NETPULSE_AGENT_ID").ok();
+    let mut token = std::env::var("NETPULSE_AGENT_TOKEN").ok();
+    let mut interval_secs: u64 = std::env::var("NETPULSE_AGENT_INTERVAL")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(5);
+    let mut ca_cert = std::env::var("NETPULSE_AGENT_CA_CERT")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    let mut once = false;
+
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "-h" | "--help" => {
+                println!(
+                    "VYNX NetPulse Agent {VERSION}\n\n\
+                     USAGE:\n  netpulse-agent --server <URL> --id <AGENT_ID> --token <TOKEN> [OPTIONS]\n\n\
+                     OPTIONS:\n  --server <URL>       Core server URL (or NETPULSE_AGENT_SERVER)\n  \
+                     --id <ID>            Registered agent ID (or NETPULSE_AGENT_ID)\n  \
+                     --token <TOKEN>      Bearer token (or NETPULSE_AGENT_TOKEN)\n  \
+                     --interval <SECS>    Reporting interval 5-300s (default: 5)\n  \
+                     --ca-cert <PATH>     Optional PEM CA certificate for HTTPS servers\n  \
+                     --once               Collect one reading, push once, and exit\n  \
+                     -V, --version        Print version"
+                );
+                return Ok(None);
+            }
+            "-V" | "--version" => {
+                println!("netpulse-agent {VERSION}");
+                return Ok(None);
+            }
+            "--server" => server = Some(args.next().ok_or("Missing value for --server")?),
+            "--id" => agent_id = Some(args.next().ok_or("Missing value for --id")?),
+            "--token" => token = Some(args.next().ok_or("Missing value for --token")?),
+            "--interval" => {
+                let val = args.next().ok_or("Missing value for --interval")?;
+                interval_secs = val
+                    .parse()
+                    .map_err(|_| "Invalid interval; expected 5–300 seconds".to_string())?;
+            }
+            "--ca-cert" => {
+                ca_cert = Some(PathBuf::from(
+                    args.next().ok_or("Missing value for --ca-cert")?,
+                ));
+            }
+            "--once" => once = true,
+            other => return Err(format!("Unknown argument: {other}")),
+        }
+    }
+
+    let server = server
+        .filter(|s| !s.trim().is_empty())
+        .ok_or("Missing --server or NETPULSE_AGENT_SERVER")?;
+    if !server.starts_with("http://") && !server.starts_with("https://") {
+        return Err("Server URL must start with http:// or https://".into());
+    }
+    let agent_id = agent_id
+        .filter(|s| !s.trim().is_empty())
+        .ok_or("Missing --id or NETPULSE_AGENT_ID")?;
+    let token = token
+        .filter(|s| !s.trim().is_empty())
+        .ok_or("Missing --token or NETPULSE_AGENT_TOKEN")?;
+    if !(5..=300).contains(&interval_secs) {
+        return Err("Interval must be 5–300 seconds".into());
+    }
+
+    Ok(Some(Config {
+        server: server.trim_end_matches('/').to_string(),
+        agent_id,
+        token,
+        interval_secs,
+        ca_cert,
+        once,
+    }))
+}
+
+struct AgentSampler {
+    system: System,
+    disks: Disks,
+    networks: Networks,
+    previous: HashMap<String, (u64, u64)>,
+    last_net: Instant,
+    primed: bool,
+}
+
+impl AgentSampler {
+    fn new() -> Self {
+        Self {
+            system: System::new(),
+            disks: Disks::new(),
+            networks: Networks::new_with_refreshed_list(),
+            previous: HashMap::new(),
+            last_net: Instant::now(),
+            primed: false,
+        }
+    }
+
+    fn collect(&mut self, agent_id: &str) -> AgentReport {
+        self.system.refresh_cpu_usage();
+        self.system.refresh_memory();
+        self.disks.refresh(true);
+        self.networks.refresh(true);
+        let elapsed = self.last_net.elapsed().as_secs_f64().max(0.001);
+        self.last_net = Instant::now();
+
+        let supported = sysinfo::IS_SUPPORTED_SYSTEM;
+        let cpu = self.system.global_cpu_usage() as f64;
+        let cpu_percent = (supported
+            && self.primed
+            && !self.system.cpus().is_empty()
+            && cpu.is_finite()
+            && (0.0..=100.0).contains(&cpu))
+        .then_some(cpu);
+        self.primed = true;
+
+        let total = self.system.total_memory();
+        let available = self.system.available_memory();
+        let valid_memory = supported && total > 0 && available <= total;
+        let swap_total = self.system.total_swap();
+        let swap_used = self.system.used_swap();
+        let valid_swap = supported && swap_used <= swap_total;
+
+        let disks = self
+            .disks
+            .list_mut()
+            .iter_mut()
+            .take(128)
+            .map(|d| {
+                let valid =
+                    d.refresh() && d.total_space() > 0 && d.available_space() <= d.total_space();
+                HostDisk {
+                    mount: d
+                        .mount_point()
+                        .to_string_lossy()
+                        .chars()
+                        .take(1024)
+                        .collect(),
+                    filesystem: d.file_system().to_string_lossy().chars().take(80).collect(),
+                    total: valid.then(|| d.total_space()),
+                    available: valid.then(|| d.available_space()),
+                    removable: d.is_removable(),
+                }
+            })
+            .collect();
+
+        let mut interfaces = Vec::new();
+        for (name, data) in self.networks.iter().take(128) {
+            let rx = data.total_received();
+            let tx = data.total_transmitted();
+            let old = self.previous.insert(name.clone(), (rx, tx));
+            let download = old
+                .and_then(|(r, _)| rx.checked_sub(r))
+                .map(|v| v as f64 / elapsed);
+            let upload = old
+                .and_then(|(_, t)| tx.checked_sub(t))
+                .map(|v| v as f64 / elapsed);
+            let kind = if name == "lo" || name.to_lowercase().contains("loopback") {
+                "loopback"
+            } else if name.starts_with("wl") || name.to_lowercase().contains("wi-fi") {
+                "wifi"
+            } else if name.starts_with("en")
+                || name.starts_with("eth")
+                || name.to_lowercase().contains("ethernet")
+            {
+                "ethernet"
+            } else {
+                "unknown"
+            };
+            #[cfg(target_os = "linux")]
+            let status = std::fs::read_to_string(format!("/sys/class/net/{name}/operstate"))
+                .ok()
+                .map(|s| match s.trim() {
+                    "up" => "online",
+                    "down" => "offline",
+                    _ => "unknown",
+                })
+                .unwrap_or("unknown");
+            #[cfg(not(target_os = "linux"))]
+            let status = "unknown";
+
+            interfaces.push(AgentInterfaceSummary {
+                name: name.chars().take(128).collect(),
+                kind: kind.into(),
+                status: status.into(),
+                received: rx,
+                transmitted: tx,
+                download,
+                upload,
+            });
+        }
+        interfaces.sort_by(|a, b| a.name.cmp(&b.name));
+
+        let ts = now();
+        AgentReport {
+            agent_id: agent_id.into(),
+            agent_version: VERSION.into(),
+            timestamp: ts,
+            host: HostSample {
+                timestamp: ts,
+                hostname: System::host_name(),
+                os: System::long_os_version(),
+                uptime_secs: supported.then(System::uptime),
+                logical_cpus: self.system.cpus().len(),
+                cpu_percent,
+                memory_total: valid_memory.then_some(total),
+                memory_available: valid_memory.then_some(available),
+                swap_total: valid_swap.then_some(swap_total),
+                swap_used: valid_swap.then_some(swap_used),
+                disks,
+                disks_truncated: self.disks.list().len() > 128,
+            },
+            interfaces,
+        }
+    }
+}
+
+async fn send_report(
+    client: &reqwest::Client,
+    cfg: &Config,
+    report: &AgentReport,
+) -> Result<(), String> {
+    let url = format!("{}/api/agents/ingest", cfg.server);
+    let body = serde_json::to_vec(report).map_err(|e| e.to_string())?;
+    let resp = client
+        .post(&url)
+        .header("Content-Type", "application/json")
+        .header("Authorization", format!("Bearer {}", cfg.token))
+        .body(body)
+        .send()
+        .await
+        .map_err(|e| format!("Request failed: {e}"))?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        return Err(format!("Server returned {status}: {text}"));
+    }
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "netpulse_agent=info".into()),
+        )
+        .init();
+
+    let Some(cfg) = parse_args()? else {
+        return Ok(());
+    };
+
+    let mut builder = reqwest::Client::builder().timeout(Duration::from_secs(10));
+    if let Some(ca_path) = &cfg.ca_cert {
+        let pem = std::fs::read(ca_path)?;
+        let cert = reqwest::Certificate::from_pem(&pem)?;
+        builder = builder.add_root_certificate(cert);
+    }
+    let client = builder.build()?;
+
+    let mut sampler = AgentSampler::new();
+    // Prime initial CPU/interface baseline before the first report.
+    let _ = sampler.collect(&cfg.agent_id);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    if cfg.once {
+        let report = sampler.collect(&cfg.agent_id);
+        send_report(&client, &cfg, &report).await?;
+        tracing::info!(agent = %cfg.agent_id, "Sent single agent report");
+        return Ok(());
+    }
+
+    tracing::info!(
+        agent = %cfg.agent_id,
+        server = %cfg.server,
+        interval = cfg.interval_secs,
+        "VYNX NetPulse Agent started"
+    );
+
+    let shutdown = tokio::signal::ctrl_c();
+    tokio::pin!(shutdown);
+
+    loop {
+        let report = sampler.collect(&cfg.agent_id);
+        if let Err(err) = send_report(&client, &cfg, &report).await {
+            tracing::warn!(%err, "Failed to deliver agent report");
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_secs(cfg.interval_secs)) => {},
+            _ = &mut shutdown => break,
+        }
+    }
+    tracing::info!("VYNX NetPulse Agent stopped");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sampler_primes_and_produces_valid_agent_report() {
+        let mut sampler = AgentSampler::new();
+        let first = sampler.collect("test-agent");
+        assert!(first.host.cpu_percent.is_none());
+        std::thread::sleep(Duration::from_millis(250));
+        let second = sampler.collect("test-agent");
+        assert!(validate_agent_report(&second).is_ok());
+    }
+}
