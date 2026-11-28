@@ -1,9 +1,11 @@
 mod agents;
 mod alerts;
+mod auth;
 mod docker;
 mod infrastructure;
 pub use agents::*;
 pub use alerts::*;
+pub use auth::*;
 pub use docker::*;
 mod telemetry;
 pub use infrastructure::*;

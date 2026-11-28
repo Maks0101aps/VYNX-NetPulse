@@ -64,6 +64,54 @@ async fn netpulse_request(
             )
             .unwrap())
         }
+        "auth_status" => {
+            Ok(serde_json::to_value(engine.auth_status(true, None, false, false).await).unwrap())
+        }
+        "save_auth_settings" => {
+            let input: AuthSettingsInput = serde_json::from_value(p).map_err(|e| e.to_string())?;
+            engine
+                .save_auth_settings(input, false, None)
+                .await
+                .map_err(|e| e.message())?;
+            Ok(serde_json::json!(true))
+        }
+        "auth_sessions" => Ok(serde_json::to_value(
+            engine
+                .storage
+                .list_sessions(None)
+                .await
+                .map_err(|e| e.to_string())?,
+        )
+        .unwrap()),
+        "revoke_auth_session" => Ok(serde_json::to_value(
+            engine
+                .storage
+                .revoke_session(&text("id"))
+                .await
+                .map_err(|e| e.to_string())?,
+        )
+        .unwrap()),
+        "auth_tokens" => Ok(serde_json::to_value(
+            engine
+                .storage
+                .list_api_tokens()
+                .await
+                .map_err(|e| e.to_string())?,
+        )
+        .unwrap()),
+        "create_auth_token" => {
+            let input: CreateApiTokenInput =
+                serde_json::from_value(p).map_err(|e| e.to_string())?;
+            Ok(serde_json::to_value(engine.create_api_token(input).await?).unwrap())
+        }
+        "revoke_auth_token" => Ok(serde_json::to_value(
+            engine
+                .storage
+                .revoke_api_token(&text("id"))
+                .await
+                .map_err(|e| e.to_string())?,
+        )
+        .unwrap()),
         "alert_status" => Ok(serde_json::to_value(engine.alert_status().await).unwrap()),
         "save_alert_rules" => {
             engine

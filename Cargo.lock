@@ -2694,6 +2694,7 @@ name = "netpulse-core"
 version = "0.3.0-dev.2"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "getrandom 0.2.17",
  "hex",
  "netpulse-common",
@@ -2701,6 +2702,7 @@ dependencies = [
  "netpulse-storage",
  "netpulse-telemetry",
  "reqwest 0.12.28",
+ "ring",
  "serde_json",
  "sha2 0.10.9",
  "subtle",
@@ -2737,11 +2739,15 @@ name = "netpulse-server"
 version = "0.3.0-dev.2"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "netpulse-common",
  "netpulse-core",
+ "rustls",
+ "rustls-pki-types",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-rustls",
  "tower-http",
  "tracing",
  "tracing-subscriber",

@@ -1,5 +1,6 @@
 mod agents;
 mod alerts;
+mod auth;
 mod docker;
 mod infrastructure;
 mod telemetry;
@@ -29,7 +30,7 @@ impl Storage {
         let schema: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&pool)
             .await?;
-        if schema > 6 {
+        if schema > 7 {
             return Err(sqlx::Error::Protocol(
                 "This database was created by a newer NetPulse version".into(),
             ));
@@ -41,6 +42,7 @@ impl Storage {
         storage.init_alerts().await?;
         storage.init_agents().await?;
         storage.init_docker().await?;
+        storage.init_auth().await?;
         Ok(storage)
     }
     pub async fn settings(&self) -> Result<Settings> {

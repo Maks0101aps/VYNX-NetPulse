@@ -1,6 +1,7 @@
 pub use netpulse_telemetry as telemetry;
 pub mod agents;
 mod alerts;
+pub mod auth;
 pub mod diagnostics;
 mod docker;
 mod infrastructure;
@@ -20,6 +21,7 @@ pub struct Engine {
     pub(crate) agents: Mutex<agents::Agents>,
     alerts: Mutex<alerts::Alerts>,
     pub alert_notifications: broadcast::Sender<AlertEvent>,
+    pub(crate) auth: auth::AuthState,
     pub(crate) docker: docker::DockerState,
     pub host: RwLock<HostStatus>,
     host_epoch: std::sync::atomic::AtomicU64,
@@ -58,6 +60,7 @@ impl Engine {
         let (shutdown, _) = tokio::sync::watch::channel(false);
         let telemetry = telemetry::Telemetry::open(storage.clone()).await?;
         let agents = agents::Agents::new(storage.agent_config().await.map_err(|e| e.to_string())?);
+        let auth = auth::AuthState::new(storage.auth_config().await.map_err(|e| e.to_string())?);
         let docker =
             docker::DockerState::new(storage.docker_config().await.map_err(|e| e.to_string())?);
         let alerts = alerts::Alerts::new(storage.alert_rules().await.map_err(|e| e.to_string())?);
@@ -66,6 +69,7 @@ impl Engine {
             agents: Mutex::new(agents),
             alerts: Mutex::new(alerts),
             alert_notifications,
+            auth,
             docker,
             host: RwLock::new(HostStatus::default()),
             host_epoch: std::sync::atomic::AtomicU64::new(0),
