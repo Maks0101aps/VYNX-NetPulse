@@ -2,6 +2,8 @@
   import { onMount } from "svelte";
   import {
     Activity,
+    Share2,
+    SlidersHorizontal,
     LayoutDashboard,
     Network,
     ArrowDownLeft,
@@ -70,6 +72,9 @@
   let range = $state(3600);
   let Chart = $state<any>(null);
   let Topology = $state<any>(null);
+  let FlowPage = $state<any>(null);
+  let SourcesPage = $state<any>(null);
+  let flowEndpoint = $state("");
   let toastTimer: ReturnType<typeof setTimeout>;
   let historyGeneration = 0;
   const t = (s: string) => (settings.language === "uk" ? (uk[s] ?? s) : s);
@@ -77,6 +82,7 @@
     { name: "Overview", icon: LayoutDashboard },
     { name: "Devices", icon: Network },
     { name: "Traffic", icon: Activity },
+    { name: "Flows", icon: Share2 },
     { name: "Wireless", icon: Wifi },
     { name: "Topology", icon: GitBranch },
     { name: "Diagnostics", icon: Terminal },
@@ -207,6 +213,7 @@
     customName = d.name ?? "";
   }
   function navigate(name: string) {
+    if (page !== name) window.scrollTo({ top: 0 });
     page = name;
     mobileMenu = false;
   }
@@ -320,6 +327,14 @@
     }
   });
   $effect(() => {
+    if (page === "Flows" && !FlowPage)
+      void import("./telemetry/Flows.svelte").then(
+        (m) => (FlowPage = m.default),
+      );
+    if (page === "Sources" && !SourcesPage)
+      void import("./telemetry/Sources.svelte").then(
+        (m) => (SourcesPage = m.default),
+      );
     if (["Overview", "Traffic"].includes(page) && !Chart)
       void import("@netpulse/ui/Chart.svelte").then((m) => (Chart = m.default));
     if (page === "Topology" && !Topology)
@@ -349,7 +364,7 @@
     </a>
     {#if !collapsed}<div class="workspace">
         <span class="workspace-icon"><Monitor size={16} /></span><span>
-          {t("Local workspace")}<small>{t("Network foundation")}</small>
+          {t("Local workspace")}<small>{t("Traffic intelligence")}</small>
         </span><ChevronDown size={14} />
       </div>{/if}
     <div class="nav-caption">{collapsed ? "···" : t("MONITOR")}</div>
@@ -366,7 +381,16 @@
         </button>{/each}
     </nav>
     <div class="nav-caption">{collapsed ? "···" : t("MANAGE")}</div>
-    <nav aria-label="Future modules">
+    <nav aria-label="Management">
+      <button
+        class:active={page === "Sources"}
+        onclick={() => navigate("Sources")}
+        title={t("Telemetry sources")}
+      >
+        <SlidersHorizontal size={18} />{#if !collapsed}<span>
+            {t("Telemetry sources")}
+          </span>{/if}
+      </button>
       {#each future as item}<button disabled title={t("Soon")}>
           <item.icon size={18} />{#if !collapsed}<span>
               {t(item.name)}
@@ -469,7 +493,7 @@
         <div>
           <div class="eyebrow">
             VYNX NETPULSE <span>/</span>
-            {t("Network foundation")}
+            {t("Traffic intelligence")}
           </div>
           <h1>
             {t(
@@ -480,6 +504,8 @@
                 Wireless: "Wireless connection",
                 Topology: "Network topology",
                 Diagnostics: "Network diagnostics",
+                Flows: "Network flows",
+                Sources: "Telemetry sources",
               }[page] ?? page,
             )}
           </h1>
@@ -490,7 +516,7 @@
                 Devices:
                   "Peers observed by your operating system. No active subnet scans.",
                 Traffic:
-                  "Measured on this host. Per-device traffic requires a router or agent integration.",
+                  "Local host interface counters. Open Network flows for exporter-based device analytics.",
                 Wireless:
                   "Only values reported by the operating system are displayed.",
                 Topology:
@@ -498,11 +524,16 @@
                 Diagnostics:
                   "Run bounded checks against a host you own or are authorized to test.",
                 Settings: "Preferences are stored locally in SQLite.",
+                Flows: "Real observations from authorized network exporters.",
+                Sources:
+                  "Connect routers and switches without changing the local-first core.",
               }[page] ?? "",
             )}
           </p>
         </div>
-        {#if page !== "Settings"}<label class="interface-select">
+        {#if !["Settings", "Flows", "Sources"].includes(page)}<label
+            class="interface-select"
+          >
             <Cable size={15} /><select
               aria-label={t("Network interface")}
               value={settings.interface ?? ""}
@@ -539,7 +570,20 @@
                 {limitation}
               </p>{/each}
           </details>{/if}
-        {#if page === "Overview" || page === "Traffic"}
+        {#if page === "Flows"}
+          {#if FlowPage}<FlowPage
+              language={settings.language}
+              light={effectiveLight}
+              initialEndpoint={flowEndpoint}
+              onSources={() => navigate("Sources")}
+            />{:else}<div class="empty-state">{t("Loading…")}</div>{/if}
+        {:else if page === "Sources"}
+          {#if SourcesPage}<SourcesPage
+              language={settings.language}
+              light={effectiveLight}
+              onFlows={() => navigate("Flows")}
+            />{:else}<div class="empty-state">{t("Loading…")}</div>{/if}
+        {:else if page === "Overview" || page === "Traffic"}
           {#if page === "Overview"}<div class="network-status-strip">
               <span>
                 <span
@@ -1219,6 +1263,16 @@
               <dd>{detail.value ?? t("Unavailable")}</dd>
             </div>{/each}
         </dl>
+        <button
+          class="button device-traffic-link"
+          onclick={() => {
+            flowEndpoint = selectedDevice!.ip;
+            selectedDevice = null;
+            navigate("Flows");
+          }}
+        >
+          <Share2 size={16} />{t("View exported device traffic")}
+        </button>
         <form
           onsubmit={(e) => {
             e.preventDefault();

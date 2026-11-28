@@ -1736,3 +1736,454 @@ input[type="checkbox"] {
   font-weight: 500;
   color: var(--text);
 }
+/* Traffic Intelligence shares the host monitoring surfaces and spacing. */
+.telemetry-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.telemetry-tabs,
+.telemetry-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.telemetry-tabs {
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.telemetry-tabs > button,
+.telemetry-tabs > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 0.82rem;
+  color: var(--muted);
+  border-radius: 4px;
+}
+.telemetry-tabs .active-tab {
+  background: var(--surface-hover);
+  color: var(--green);
+}
+.flow-filters {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  padding: 17px;
+  flex-wrap: wrap;
+}
+.flow-filters label,
+.source-body label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.flow-filters label > input,
+.flow-filters label > select {
+  width: 100%;
+  min-height: 37px;
+}
+.flow-filters .endpoint-filter {
+  flex: 1;
+  min-width: 220px;
+}
+.flow-filters .search-box {
+  padding: 0 9px;
+}
+.flow-filters label:nth-child(4) {
+  max-width: 100px;
+}
+.flow-metric-value {
+  font-size: 1.65rem;
+  letter-spacing: -0.04em;
+  margin: 17px 0 13px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.telemetry-explanation {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 5px 0 20px;
+  color: var(--muted);
+}
+.telemetry-explanation svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--green);
+}
+.telemetry-explanation p {
+  font-size: 0.8rem;
+}
+.standalone-note {
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  margin-bottom: 20px;
+  background: var(--surface);
+}
+.flow-map {
+  display: block;
+  width: 100%;
+  min-width: 560px;
+  max-height: 465px;
+  margin: 0 auto 12px;
+  padding: 0 12px;
+}
+.flow-map .map-caption {
+  fill: var(--muted);
+  font-size: 12px;
+}
+.flow-path {
+  fill: none;
+  stroke: var(--green);
+  color: var(--green);
+  opacity: 0.42;
+}
+.flow-path.sample-link {
+  stroke: #8ca6ff;
+  color: #8ca6ff;
+}
+.flow-path:hover {
+  opacity: 1;
+}
+.flow-node {
+  cursor: pointer;
+  outline: none;
+}
+.flow-node rect {
+  fill: var(--input);
+  stroke: var(--border);
+}
+.flow-node circle {
+  fill: var(--green);
+}
+.flow-node text {
+  fill: var(--text);
+  font:
+    11px ui-monospace,
+    monospace;
+}
+.flow-node:hover rect,
+.flow-node:focus rect {
+  stroke: var(--green);
+}
+.flow-summaries {
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+}
+.small-text {
+  font-size: 0.75rem;
+}
+.record-format {
+  display: block;
+  color: var(--muted);
+  font-size: 0.67rem;
+  margin-top: 5px;
+}
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.pagination > div {
+  display: flex;
+  gap: 8px;
+}
+.pagination button {
+  padding: 6px 9px;
+}
+.source-body {
+  padding: 0 20px 20px;
+}
+.source-settings {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  align-items: center;
+}
+.source-body .checkbox-label {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+}
+.source-help {
+  font-size: 0.78rem;
+  margin-top: 14px;
+  margin-bottom: 10px;
+}
+.source-subheading,
+.section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin: 24px 0 15px;
+}
+.source-subheading h3,
+.discovered-list h3 {
+  font-size: 0.85rem;
+  font-weight: 500;
+  margin: 0;
+}
+.exporter-edit {
+  display: grid;
+  grid-template-columns: 1fr 1fr 32px;
+  align-items: end;
+  gap: 14px;
+  margin-bottom: 15px;
+}
+.exporter-edit .icon-button {
+  margin-bottom: 4px;
+}
+.source-empty {
+  padding: 20px 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.collector-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 13px 25px;
+  font-size: 0.75rem;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+  padding-top: 15px;
+}
+.collector-details strong {
+  font-weight: 400;
+  color: var(--text);
+}
+.section-heading p {
+  font-size: 0.8rem;
+  max-width: 700px;
+  margin-top: 7px;
+}
+.profile-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+.profile-grid input,
+.profile-grid select {
+  width: 100%;
+}
+.indexes-input {
+  grid-column: span 2;
+}
+.snmp-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 20px 0 10px;
+}
+.source-body .snmp-actions > .text-button {
+  font-size: 0.75rem;
+}
+.credentials-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: end;
+  gap: 16px;
+  padding: 20px;
+  background: var(--input);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin: 20px 0;
+}
+.credentials-form > p {
+  font-size: 0.76rem;
+  grid-column: 1/-1;
+}
+.credentials-form > button {
+  width: max-content;
+}
+.discovered-list {
+  display: flex;
+  gap: 14px 20px;
+  flex-wrap: wrap;
+  margin: 20px 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+.discovered-list h3,
+.discovered-list > p {
+  width: 100%;
+}
+.source-body .discovered-list label {
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  color: var(--text);
+}
+.history-shortcuts {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-top: 15px;
+}
+.success-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 15px;
+  border: 1px solid #29c9a355;
+  background: #29c9a30a;
+  color: var(--green);
+  border-radius: 6px;
+  font-size: 0.84rem;
+  margin-bottom: 18px;
+}
+.unsaved {
+  font-size: 0.75rem;
+  color: #c5a66e;
+}
+.device-traffic-link {
+  margin-bottom: 23px;
+}
+.flow-map-panel {
+  overflow-x: auto;
+}
+@media (max-width: 1200px) {
+  .flow-summaries {
+    grid-template-columns: 1fr;
+  }
+  .flow-filters .endpoint-filter {
+    min-width: 200px;
+  }
+  .flow-filters label {
+    flex: 1;
+  }
+  .profile-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .flow-metric-value {
+    font-size: 1.4rem;
+  }
+}
+@media (max-width: 700px) {
+  .telemetry-actions {
+    width: 100%;
+  }
+  .telemetry-actions .button {
+    font-size: 0.75rem;
+    padding: 8px 10px;
+  }
+  .telemetry-tabs {
+    width: 100%;
+  }
+  .telemetry-tabs > span,
+  .telemetry-tabs > button {
+    flex: 1;
+    font-size: 0.78rem;
+    justify-content: center;
+    padding: 9px;
+  }
+  .flow-filters {
+    gap: 15px 10px;
+  }
+  .flow-filters .endpoint-filter {
+    min-width: 100%;
+    order: -1;
+  }
+  .flow-filters label {
+    min-width: 110px;
+  }
+  .flow-filters label:nth-child(4) {
+    max-width: none;
+    min-width: 70px;
+  }
+  .flow-metric-value {
+    font-size: 1.3rem;
+  }
+  .flow-map {
+    min-width: 0;
+    min-height: 180px;
+  }
+  .flow-node text {
+    font-size: 12px;
+  }
+  .source-body {
+    padding: 0 15px 18px;
+  }
+  .source-settings {
+    grid-template-columns: 1fr;
+  }
+  .source-body label {
+    font-size: 0.78rem;
+  }
+  .exporter-edit {
+    grid-template-columns: 1fr 32px;
+    gap: 12px;
+  }
+  .exporter-edit > label:nth-child(2) {
+    grid-column: 1;
+  }
+  .exporter-edit > .icon-button {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .profile-grid {
+    grid-template-columns: 1fr;
+  }
+  .indexes-input {
+    grid-column: auto;
+  }
+  .section-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .credentials-form {
+    grid-template-columns: 1fr;
+    padding: 15px;
+  }
+  .snmp-actions .button {
+    font-size: 0.75rem;
+  }
+  .flow-summaries table {
+    font-size: 0.72rem;
+  }
+  .collector-details {
+    font-size: 0.7rem;
+  }
+  .source-panel .panel-header {
+    flex-wrap: wrap;
+  }
+  .telemetry-explanation p {
+    font-size: 0.76rem;
+  }
+}
+
+.flow-map-scroll {
+  overflow-x: auto;
+}
+.flow-map-scroll .flow-map {
+  min-width: 1000px;
+}
+.flow-map .flow-node text {
+  font-size: 14px;
+}
+aside {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.source-panel .panel-header h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+}

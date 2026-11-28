@@ -1,3 +1,4 @@
+export type * from "./telemetry";
 export interface Interface {
   name: string;
   kind: string;
@@ -91,6 +92,14 @@ export const defaultSettings: Settings = {
 };
 const routes: Record<string, [string, string]> = {
   snapshot: ["GET", "snapshot"],
+  telemetry_config: ["GET", "telemetry/config"],
+  save_telemetry_config: ["PUT", "telemetry/config"],
+  telemetry_status: ["GET", "telemetry/status"],
+  flow_analytics: ["GET", "telemetry/flows"],
+  router_history: ["GET", "telemetry/router-history"],
+  snmp_credentials: ["PUT", "telemetry/snmp/credentials"],
+  snmp_forget: ["POST", "telemetry/snmp/forget"],
+  snmp_discover: ["POST", "telemetry/snmp/interfaces"],
   settings: ["GET", "settings"],
   save_settings: ["PUT", "settings"],
   history: ["GET", "history"],
@@ -113,13 +122,15 @@ export async function request<T>(
     method === "GET" && payload
       ? "?" +
         new URLSearchParams(
-          Object.entries(payload).map(([k, v]) => [k, String(v)]),
+          Object.entries(payload)
+            .filter(([, v]) => v !== undefined && v !== null && v !== "")
+            .map(([k, v]) => [k, String(v)]),
         )
       : "";
   const controller = new AbortController();
   const timer = setTimeout(
     () => controller.abort(),
-    action === "diagnose" ? 60000 : 15000,
+    action === "diagnose" ? 60000 : action === "snmp_discover" ? 20000 : 15000,
   );
   try {
     const response = await fetch("/api/" + path + query, {
