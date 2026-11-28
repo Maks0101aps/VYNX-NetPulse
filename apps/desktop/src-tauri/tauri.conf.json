@@ -10,8 +10,25 @@
     "frontendDist": "../../web/dist"
   },
   "app": {
-    "windows": [{"label":"main","title":"VYNX NetPulse","width":1360,"height":900,"minWidth":760,"minHeight":600}],
-    "security": {"csp":"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: data:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'self'; form-action 'none'"}
+    "windows": [
+      {
+        "label": "main",
+        "title": "VYNX NetPulse",
+        "width": 1360,
+        "height": 900,
+        "minWidth": 760,
+        "minHeight": 600
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: data:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'self'; form-action 'none'"
+    }
   },
-  "bundle": {"active":true,"targets":"all","icon":["icons/icon.png","icons/icon.ico"],"shortDescription":"Your network. Full visibility.","category":"Utility"}
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": ["icons/icon.png", "icons/icon.ico"],
+    "shortDescription": "Your network. Full visibility.",
+    "category": "Utility"
+  }
 }

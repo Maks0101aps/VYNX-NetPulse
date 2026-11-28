@@ -1,1 +1,10 @@
-{"identifier":"main","description":"Local NetPulse UI access only","windows":["main"],"permissions":["allow-netpulse-request"]}
+{
+  "identifier": "main",
+  "description": "Local NetPulse UI access only",
+  "windows": ["main"],
+  "permissions": [
+    "allow-netpulse-request",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}
