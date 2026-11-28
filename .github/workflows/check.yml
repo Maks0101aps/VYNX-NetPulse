@@ -26,13 +26,17 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: cargo fmt --all -- --check
-      - run: cargo clippy -p netpulse-common -p netpulse-storage -p netpulse-core -p netpulse-server -- -D warnings
-      - run: cargo test -p netpulse-common -p netpulse-storage -p netpulse-core -p netpulse-server
+      - run: cargo clippy --workspace --exclude netpulse-desktop -- -D warnings
+      - run: cargo test --workspace --exclude netpulse-desktop
       - run: cargo build -p netpulse-server
       - name: Install Linux runtime tools
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y iproute2 iputils-ping
+        run: sudo apt-get update && sudo apt-get install -y iproute2 iputils-ping snmpd
       - run: node scripts/smoke.mjs
+      - run: node scripts/telemetry-smoke.mjs
+      - name: SNMPv3 interoperability with a private localhost agent
+        if: runner.os == 'Linux'
+        run: bash scripts/check-snmp.sh
   desktop:
     strategy:
       fail-fast: false

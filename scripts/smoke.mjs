@@ -1,7 +1,7 @@
 // Integration checks against a real core and a disposable SQLite database.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { once } from "node:events";
@@ -68,7 +68,12 @@ const json = async (path, method = "GET", data) => {
 };
 try {
   await start();
-  assert.equal((await json("/health")).version, "0.1.0");
+  assert.equal(
+    (await json("/health")).version,
+    JSON.parse(
+      await readFile(new URL("../package.json", import.meta.url), "utf8"),
+    ).version,
+  );
   const index = await fetch(base);
   assert.equal(index.status, 200);
   assert.match(

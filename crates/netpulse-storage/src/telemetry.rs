@@ -287,7 +287,7 @@ mod tests {
             output_if: None,
         };
         db.insert_flows(&[f.clone()]).await.unwrap();
-        f.timestamp = now() - 3600;
+        f.timestamp = now() - 400;
         f.bytes = 500;
         db.insert_flows(&[f.clone()]).await.unwrap();
         f.timestamp = now();
@@ -304,6 +304,7 @@ mod tests {
         let a = db.flow_analytics(&q).await.unwrap();
         assert_eq!(a.current.records, 2);
         assert_eq!(a.current.reported_bytes, 1000.0);
+        assert_eq!(a.reported_change_pct, Some(100.0));
         assert_eq!(a.current.estimated_sample_bytes, 10000.0);
         assert_eq!(
             a.endpoints
@@ -344,5 +345,52 @@ mod tests {
             0
         );
         assert_eq!(db.telemetry_config().await.unwrap(), config);
+    }
+}
+
+#[cfg(test)]
+mod upgrade_tests {
+    use super::*;
+    use sqlx::{sqlite::SqliteConnectOptions, Connection};
+    #[tokio::test]
+    async fn version_one_preferences_and_history_survive_schema_upgrade() {
+        let path = std::env::temp_dir().join(format!(
+            "netpulse-v1-upgrade-{}-{}.db",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let mut old = sqlx::SqliteConnection::connect_with(
+            &SqliteConnectOptions::new()
+                .filename(&path)
+                .create_if_missing(true),
+        )
+        .await
+        .unwrap();
+        sqlx::raw_sql("CREATE TABLE settings(id INTEGER PRIMARY KEY,data TEXT NOT NULL); CREATE TABLE samples(id INTEGER PRIMARY KEY,timestamp INTEGER NOT NULL,interface TEXT NOT NULL,download REAL,upload REAL,latency REAL,packet_loss REAL,received INTEGER NOT NULL,transmitted INTEGER NOT NULL);").execute(&mut old).await.unwrap();
+        sqlx::query("INSERT INTO settings(id,data) VALUES(1,?)")
+            .bind(
+                serde_json::to_string(&Settings {
+                    language: "uk".into(),
+                    ..Default::default()
+                })
+                .unwrap(),
+            )
+            .execute(&mut old)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO samples(timestamp,interface,download,received,transmitted) VALUES(?,'eth0',12.5,100,50)").bind(now()).execute(&mut old).await.unwrap();
+        old.close().await.unwrap();
+        let storage = Storage::open(&path).await.unwrap();
+        assert_eq!(storage.settings().await.unwrap().language, "uk");
+        assert_eq!(
+            storage.history("eth0", 3600).await.unwrap()[0].download,
+            Some(12.5)
+        );
+        assert!(!storage.telemetry_config().await.unwrap().collector.enabled);
+        storage.pool.close().await;
+        std::fs::remove_file(path).unwrap();
     }
 }
