@@ -10,6 +10,8 @@ Changes follow Semantic Versioning and Conventional Commits.
 - Sustained local threshold rules with recovery hysteresis, persistent transitions, CSV export and optional desktop notifications.
 - Single-administrator remote access, PBKDF2 passwords, hashed API/agent tokens, revocable sessions and native HTTPS/WSS.
 - Protected token-file input for agents, systemd service templates, deployment instructions, and real TLS/agent plus controlled Docker API integration checks.
+- Native Windows/Linux Desktop runtime checks through WebView2/WebKitGTK, with OS metric IPC assertions and screenshot artifacts.
+- Automatic NSIS/MSI and DEB/AppImage builds, standalone server/agent archives, SHA-256 checksums and a release publication gate requiring successful checks on both platforms.
 
 ### Fixed after development review
 
@@ -21,12 +23,13 @@ Changes follow Semantic Versioning and Conventional Commits.
 - Remote agent traffic requires HTTPS; dedicated HTTP ingest is loopback-only. Redirects, URL credentials, implicit proxies and remote Docker named pipes are rejected.
 - Docker polling cancels on configuration changes/shutdown, scoped tasks do not leak, truncated/chunk-overflow HTTP bodies are rejected, and missing CPU counters remain unavailable.
 - Container history uses full IDs; multi-core CPU charts can exceed 100%. Development prefix-keyed histories remain stored for explicit legacy API queries.
+- Missing-Docker-endpoint tests use the native transport on Windows and Linux; unsupported transports have a separate configuration-error check.
 
 ### Release boundaries
 
 - One administrator identity; per-user/site roles, remote command execution, container control and external alert delivery are future work.
 - Agent container summaries are live; separate remote container history and remote-agent alert rules are not included.
-- Linux/browser checks and protocol integration tests do not certify Windows runtime or every physical exporter/firmware. Windows CI is configured; OS/daemon permissions remain prerequisites.
+- Native runtime checks run on Windows/Linux GitHub-hosted operating systems. Physical hardware, vendor firmware and daemon permissions still need deployment-specific validation. Installers are unsigned.
 
 ## 0.3.0-dev.5 — Development preview
 

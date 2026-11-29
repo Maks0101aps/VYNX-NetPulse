@@ -15,13 +15,26 @@ const executable = resolve(
 );
 const port = process.env.NETPULSE_DRIVER_PORT ?? "4444";
 const base = `http://127.0.0.1:${port}`;
+const windows = process.platform === "win32";
 let logs = "",
   session;
 const driver = spawn(
-  process.env.NETPULSE_TAURI_DRIVER ?? "tauri-driver",
-  ["--port", port],
+  windows
+    ? "msedgedriver.exe"
+    : (process.env.NETPULSE_TAURI_DRIVER ?? "tauri-driver"),
+  windows
+    ? [
+        `--port=${port}`,
+        "--verbose",
+        `--log-path=${join(output, "webview2.log")}`,
+      ]
+    : ["--port", port],
   {
-    env: { ...process.env, XDG_DATA_HOME: directory },
+    env: {
+      ...process.env,
+      XDG_DATA_HOME: directory,
+      TAURI_WEBVIEW_AUTOMATION: "true",
+    },
     stdio: ["ignore", "pipe", "pipe"],
   },
 );
@@ -38,7 +51,9 @@ async function command(method, path, data) {
     method,
     headers: { "Content-Type": "application/json" },
     body: data === undefined ? undefined : JSON.stringify(data),
-    signal: AbortSignal.timeout(45000),
+    signal: AbortSignal.timeout(
+      method === "POST" && path === "/session" ? 180000 : 45000,
+    ),
   });
   const result = await r.json();
   if (!r.ok || result.value?.error) throw Error(JSON.stringify(result));
@@ -69,8 +84,9 @@ async function waitFor(fn, description) {
 }
 async function screenshot(name) {
   await execute(
-    'document.querySelectorAll(".event strong,.detail-list dd,.device-name,td.mono,.host-toolbar>.small-text,.host-mount").forEach(e=>{e.style.visibility="hidden"});',
+    'if(!document.getElementById("evidence-mask")){const style=document.createElement("style");style.id="evidence-mask";style.textContent=".event strong,.detail-list dd,.device-name,td.mono,.host-toolbar>.small-text,.host-mount{visibility:hidden!important}";document.head.append(style);}',
   );
+  await delay(500);
   const bytes = await command("GET", `/session/${session}/screenshot`);
   await writeFile(
     join(output, `${process.platform}-${name}.png`),
@@ -81,7 +97,9 @@ try {
   await waitFor(() => command("GET", "/status"), "native driver readiness");
   const created = await command("POST", "/session", {
     capabilities: {
-      alwaysMatch: { "tauri:options": { application: executable } },
+      alwaysMatch: windows
+        ? { browserName: "webview2", "ms:edgeOptions": { binary: executable } }
+        : { "tauri:options": { application: executable } },
     },
   });
   session = created.sessionId;

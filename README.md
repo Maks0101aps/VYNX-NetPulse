@@ -8,6 +8,14 @@ NetPulse measures the host on which its core runs. Monitor only infrastructure y
 
 ![NetPulse overview with network identifiers masked](assets/overview.png)
 
+## Install v0.3.0
+
+Download the native installers from [GitHub Releases](https://github.com/Maks0101aps/VYNX-NetPulse/releases/tag/v0.3.0): Windows x64 **NSIS (`.exe`) / MSI**, or Linux x64 **DEB / AppImage**. Windows requires WebView2. Linux requires a graphical session and WebKitGTK 4.1; distribution packages can install the required runtime libraries. Make an AppImage executable before running it (`chmod +x *.AppImage`).
+
+Separate server/agent archives include both binaries, the built Web interface, deployment examples and documentation. Extract the archive, set `NETPULSE_WEB_DIR` to the absolute path of its `web` directory, and run `bin/netpulse-server` (Windows: `bin/netpulse-server.exe`). The dashboard opens at **http://127.0.0.1:8750**.
+
+Compare downloads against the platform's `SHA256SUMS-*.sha256` file. Installers are unsigned. Stop the previous application and back up its SQLite database before upgrading.
+
 ## What works
 
 - Local core-host CPU, RAM, swap, system uptime and mounted filesystem capacity, with bounded CPU/RAM/swap history and CSV/JSON export.
@@ -302,7 +310,11 @@ The telemetry tests cover bounded malformed input, per-session template isolatio
 
 The frontend regression test covers desktop initialization when stream patches arrive before the initial IPC snapshot. The Rust tests cover counter resets, target validation, ping parsing, retention/aggregation and destructive history clearing. The integration smoke check starts a real server with a temporary database and tests OS metrics, WebSocket delivery, API input/origin guards, localhost diagnostics, persistence across restart and preservation of preferences/device names during clearing. It never sweeps the network and removes its temporary data on exit. It selects an available loopback port.
 
-GitHub Actions runs core tests and Web checks on Linux and Windows, plus native desktop compilation with the appropriate system dependencies. Windows runtime behavior still needs validation on physical Windows hardware; Linux browser validation alone is not a Windows certification. Performance figures below are engineering targets, not benchmarks or guarantees: startup under 2 seconds, typical desktop RAM under 150 MB, idle core CPU under 1%, initial Web JavaScript under 150 KB gzip, and approximately one-second metric refresh.
+GitHub Actions runs core tests, Web checks and integration smoke checks on Linux and Windows. Native Desktop checks build and launch the actual Tauri executable through WebKitGTK/WebView2 WebDriver, verify OS-backed CPU/RAM/interface IPC, rendered charts, Infrastructure and Settings, and retain screenshots and result JSON as `desktop-evidence-*` artifacts. Linux runs in Xvfb; Windows uses the runner's desktop session. These checks exercise hosted operating systems; they do not certify every physical device, graphics driver or firmware.
+
+The [installer workflow](.github/workflows/release.yml) builds DEB/AppImage and NSIS/MSI packages plus server/agent archives on every `main` push without publishing. A stable version tag runs the full checks again and publishes a GitHub Release only after both platforms pass and their installers and checksums are ready. Version metadata and the exact tag commit are checked before packaging.
+
+Performance figures below are engineering targets, not benchmarks or guarantees: startup under 2 seconds, typical desktop RAM under 150 MB, idle core CPU under 1%, initial Web JavaScript under 150 KB gzip, and approximately one-second metric refresh.
 
 ## Repository and stack
 
