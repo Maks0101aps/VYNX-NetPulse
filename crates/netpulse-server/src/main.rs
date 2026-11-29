@@ -43,6 +43,7 @@ struct AuthSessionExt {
     authenticated: bool,
     session_id: Option<String>,
     username: Option<String>,
+    credential: Option<String>,
 }
 
 impl axum::extract::FromRef<ServerState> for Arc<Engine> {
@@ -371,10 +372,15 @@ async fn auth_login(
     ConnectInfo(PeerAddr(addr)): ConnectInfo<PeerAddr>,
     payload: Result<Json<LoginInput>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Response, ApiAuthErr> {
-    let Json(input) = payload.map_err(|e| ApiAuthErr(AuthError::BadRequest(e.body_text())))?;
+    let Json(input) =
+        payload.map_err(|_| ApiAuthErr(AuthError::BadRequest("Invalid login fields".into())))?;
     let (_, raw_token, expires_at) = st.engine.login(input, Some(addr.ip())).await?;
     let ttl = (expires_at - now()).max(60);
-    let secure = if st.tls_enabled { "; Secure" } else { "" };
+    let secure = if st.tls_enabled || st.remote_mode {
+        "; Secure"
+    } else {
+        ""
+    };
     let cookie = format!(
         "netpulse_session={raw_token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={ttl}{secure}"
     );
@@ -393,7 +399,11 @@ async fn auth_logout(
     if let Some(sid) = session.session_id.as_deref() {
         let _ = st.engine.logout(sid).await;
     }
-    let secure = if st.tls_enabled { "; Secure" } else { "" };
+    let secure = if st.tls_enabled || st.remote_mode {
+        "; Secure"
+    } else {
+        ""
+    };
     let cookie = format!("netpulse_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0{secure}");
     let mut resp = Json(serde_json::json!(true)).into_response();
     if let Ok(val) = HeaderValue::from_str(&cookie) {
@@ -407,7 +417,11 @@ async fn save_auth_settings(
     Extension(session): Extension<AuthSessionExt>,
     payload: Result<Json<AuthSettingsInput>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<bool>, ApiAuthErr> {
-    let Json(input) = payload.map_err(|e| ApiAuthErr(AuthError::BadRequest(e.body_text())))?;
+    let Json(input) = payload.map_err(|_| {
+        ApiAuthErr(AuthError::BadRequest(
+            "Invalid authentication fields".into(),
+        ))
+    })?;
     st.engine
         .save_auth_settings(input, st.remote_mode, session.session_id.as_deref())
         .await?;
@@ -465,13 +479,41 @@ async fn revoke_auth_token(
     ))
 }
 
-async fn stream(State(e): State<Arc<Engine>>, ws: WebSocketUpgrade) -> Response {
+async fn stream_authorized(e: &Engine, session: &AuthSessionExt) -> bool {
+    if !e.is_auth_enabled().await {
+        return true;
+    }
+    match session.credential.as_deref() {
+        Some(token) if token.starts_with("npsess_") => {
+            e.authenticate_session(token).await.is_some()
+        }
+        Some(token) => e.authenticate_api_token(token).await.is_some(),
+        None => false,
+    }
+}
+async fn stream(
+    State(e): State<Arc<Engine>>,
+    Extension(session): Extension<AuthSessionExt>,
+    ws: WebSocketUpgrade,
+) -> Response {
     let mut rx = e.updates.subscribe();
-    ws.max_message_size(1024).on_upgrade(move |mut socket|async move{
+    ws.max_message_size(1024).on_upgrade(move |mut socket|async move {
         let mut previous=None;
+        let mut auth_check=tokio::time::interval(std::time::Duration::from_secs(2));
         loop {tokio::select! {
+            _=auth_check.tick()=>{
+                if !stream_authorized(&e,&session).await {
+                    let _=tokio::time::timeout(std::time::Duration::from_secs(2),socket.send(Message::Close(Some(axum::extract::ws::CloseFrame {code:1008,reason:"Authentication required".into()})))).await;
+                    break;
+                }
+            },
             update=rx.recv()=>match update {
-                Ok(s)=>{if socket.send(Message::Text(netpulse_core::stream_payload(&s,previous.as_ref()).to_string().into())).await.is_err(){break;}previous=Some(s);},
+                Ok(s)=>{
+                    if !stream_authorized(&e,&session).await {continue;}
+                    let sent=tokio::time::timeout(std::time::Duration::from_secs(5),socket.send(Message::Text(netpulse_core::stream_payload(&s,previous.as_ref()).to_string().into()))).await;
+                    if !matches!(sent,Ok(Ok(()))) {break;}
+                    previous=Some(s);
+                },
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_))=>continue,
                 Err(_)=>break,
             },
@@ -521,7 +563,7 @@ async fn security_and_auth(
         .unwrap_or("");
     let allowed_origins = st.engine.auth_allowed_origins().await;
 
-    if !st.remote_mode && allowed_origins.is_empty() {
+    if !st.remote_mode {
         if !is_loopback_host(host) {
             return (StatusCode::FORBIDDEN, "Only loopback hosts are allowed").into_response();
         }
@@ -569,6 +611,7 @@ async fn security_and_auth(
                 authenticated: true,
                 session_id: Some(sid),
                 username: Some(user),
+                credential: Some(token.to_string()),
             };
         }
     }
@@ -579,6 +622,7 @@ async fn security_and_auth(
                     authenticated: true,
                     session_id: None,
                     username: Some(user),
+                    credential: Some(bearer.to_string()),
                 };
             }
         }
@@ -598,6 +642,9 @@ async fn security_and_auth(
 
     req.extensions_mut().insert(session_ext);
     let mut response = next.run(req).await;
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     if st.tls_enabled {
         response.headers_mut().insert(
             header::STRICT_TRANSPORT_SECURITY,
@@ -618,10 +665,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let addr: std::net::SocketAddr = std::env::var("NETPULSE_BIND")
         .unwrap_or_else(|_| "127.0.0.1:8750".into())
         .parse()?;
-    let remote_mode = !addr.ip().is_loopback();
     let allow_insecure_proxy = std::env::var("NETPULSE_ALLOW_INSECURE_PROXY")
         .ok()
         .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+    let remote_mode = !addr.ip().is_loopback() || allow_insecure_proxy;
     let tls_cert = std::env::var("NETPULSE_TLS_CERT")
         .ok()
         .filter(|s| !s.trim().is_empty())
@@ -679,7 +726,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/agents/history", get(agent_history))
         .route(
             "/agents/ingest",
-            post(agent_ingest).layer(DefaultBodyLimit::max(65536)),
+            post(agent_ingest).layer(DefaultBodyLimit::max(AGENT_REPORT_MAX_BYTES)),
         )
         .route("/infrastructure/host", get(host_status))
         .route("/docker", get(docker_status))
@@ -712,7 +759,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             )
         });
     let app=Router::new().nest("/api",api).route("/health",get(||async{Json(serde_json::json!({"status":"ok","version":VERSION}))})).fallback_service(ServeDir::new(&dist).not_found_service(ServeFile::new(dist.join("index.html")))).with_state(state.clone())
-        .layer(RequestBodyLimitLayer::new(65536))
+        .layer(RequestBodyLimitLayer::new(AGENT_REPORT_MAX_BYTES))
         .layer(middleware::from_fn_with_state(state, security_and_auth))
         .layer(SetResponseHeaderLayer::overriding(header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")))
         .layer(SetResponseHeaderLayer::overriding(header::X_CONTENT_TYPE_OPTIONS,HeaderValue::from_static("nosniff")));

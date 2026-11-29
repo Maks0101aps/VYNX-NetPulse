@@ -115,7 +115,9 @@
     <div>
       <h2>{t("Remote access & authentication")}</h2>
       <p class="small-text">
-        {t("Protect HTTP/WebSocket access with PBKDF2-SHA256 passwords, HttpOnly sessions, API tokens and TLS.")}
+        {t(
+          "Protect HTTP/WebSocket access with PBKDF2-SHA256 passwords, HttpOnly sessions, API tokens and TLS.",
+        )}
       </p>
     </div>
     <div class="auth-badges">
@@ -133,22 +135,35 @@
 
   {#if desktop}
     <p class="small-text">
-      {t("Desktop runs an embedded local core without an HTTP server. Remote authentication applies to netpulse-server.")}
+      {t(
+        "Desktop runs an embedded local core without an HTTP server. Remote authentication applies to netpulse-server.",
+      )}
     </p>
   {/if}
 
   {#if error}<div class="error-banner" role="alert">{error}</div>{/if}
-  {#if message}<div class="success-banner" role="status"><Shield size={16} />{message}</div>{/if}
+  {#if message}<div class="success-banner" role="status">
+      <Shield size={16} />{message}
+    </div>{/if}
 
   <form class="auth-form" onsubmit={saveAuth}>
     <label class="checkbox-label">
       <span>{t("Require authentication")}</span>
-      <input type="checkbox" bind:checked={enabled} disabled={status?.remote_mode} />
+      <input
+        type="checkbox"
+        bind:checked={enabled}
+        disabled={status?.remote_mode}
+      />
     </label>
     <div class="auth-grid">
       <label>
         {t("Username")}
-        <input bind:value={username} maxlength="64" required spellcheck="false" />
+        <input
+          bind:value={username}
+          maxlength="64"
+          required
+          spellcheck="false"
+        />
       </label>
       <label>
         {t("Session lifetime (seconds)")}
@@ -166,7 +181,11 @@
         </label>
       {/if}
       <label>
-        {t(status?.has_password ? "New password (optional)" : "Password (8+ characters)")}
+        {t(
+          status?.has_password
+            ? "New password (optional)"
+            : "Password (8+ characters)",
+        )}
         <input
           type="password"
           bind:value={newPassword}
@@ -196,7 +215,9 @@
       <div class="token-issued" role="status">
         <div>
           <strong>{issuedToken.summary.name}</strong>
-          <p class="small-text">{t("Copy this API token now; only its SHA-256 hash is stored.")}</p>
+          <p class="small-text">
+            {t("Copy this API token now; only its SHA-256 hash is stored.")}
+          </p>
         </div>
         <div class="token-row">
           <code class="mono">{issuedToken.token}</code>
@@ -223,7 +244,7 @@
         bind:value={tokenDays}
         placeholder={t("Days")}
       />
-      <button class="button" disabled={busy}>
+      <button class="button" disabled={busy || !status?.auth_enabled}>
         <KeyRound size={14} />{t("Create API token")}
       </button>
     </form>
@@ -245,7 +266,9 @@
                 <td>{tok.name}</td>
                 <td class="mono">{tok.prefix}…</td>
                 <td class="small-text">{time(tok.last_used_at, language)}</td>
-                <td class="small-text">{tok.expires_at ? time(tok.expires_at, language) : t("Never")}</td>
+                <td class="small-text">
+                  {tok.expires_at ? time(tok.expires_at, language) : t("Never")}
+                </td>
                 <td>
                   <button
                     class="icon-button"
@@ -285,7 +308,9 @@
               <tr>
                 <td>
                   {s.username}
-                  {#if s.current}<span class="badge ok">{t("Current")}</span>{/if}
+                  {#if s.current}<span class="badge ok">
+                      {t("Current")}
+                    </span>{/if}
                 </td>
                 <td class="mono">{s.peer_ip ?? "—"}</td>
                 <td class="small-text">{time(s.last_used_at, language)}</td>
@@ -313,7 +338,8 @@
   <div class="auth-subpanel small-text">
     <strong>{t("Remote TLS server command")}</strong>
     <code class="mono cmd-snippet">
-      NETPULSE_BIND=0.0.0.0:8750 NETPULSE_TLS_CERT=cert.pem NETPULSE_TLS_KEY=key.pem netpulse-server
+      NETPULSE_BIND=0.0.0.0:8750 NETPULSE_TLS_CERT=cert.pem
+      NETPULSE_TLS_KEY=key.pem netpulse-server
     </code>
   </div>
 </section>

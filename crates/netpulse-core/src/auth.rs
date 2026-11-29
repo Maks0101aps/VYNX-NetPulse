@@ -3,6 +3,7 @@ use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine as _};
 use netpulse_common::*;
 use ring::pbkdf2;
 use sha2::{Digest, Sha256};
+use std::sync::Arc;
 use std::{
     collections::HashMap,
     net::IpAddr,
@@ -10,9 +11,9 @@ use std::{
     time::{Duration, Instant},
 };
 use subtle::ConstantTimeEq;
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::{Mutex, RwLock, Semaphore};
 
-const PBKDF2_ITERATIONS: u32 = 210_000;
+const PBKDF2_ITERATIONS: u32 = 600_000;
 
 #[derive(Debug)]
 pub enum AuthError {
@@ -94,6 +95,7 @@ impl RateLimiter {
 pub(crate) struct AuthState {
     config: RwLock<AuthConfig>,
     limiter: Mutex<RateLimiter>,
+    login_work: Arc<Semaphore>,
 }
 
 impl AuthState {
@@ -101,6 +103,7 @@ impl AuthState {
         Self {
             config: RwLock::new(config),
             limiter: Mutex::new(RateLimiter::default()),
+            login_work: Arc::new(Semaphore::new(4)),
         }
     }
 }
@@ -125,6 +128,9 @@ pub fn hash_password(password: &str) -> Result<String, String> {
 }
 
 pub fn verify_password(stored: &str, password: &str) -> bool {
+    if password.len() > 256 {
+        return false;
+    }
     let parts: Vec<&str> = stored.split('$').collect();
     if parts.len() != 5 || !parts[0].is_empty() || parts[1] != "pbkdf2-sha256" {
         return false;
@@ -205,7 +211,7 @@ impl Engine {
         };
         validate_auth_config(&next)?;
         self.storage
-            .save_auth_config(&next)
+            .replace_auth_config(&next, true, None)
             .await
             .map_err(|e| e.to_string())?;
         *self.auth.config.write().await = next;
@@ -255,12 +261,28 @@ impl Engine {
         input: LoginInput,
         peer_ip: Option<IpAddr>,
     ) -> Result<(String, String, i64), AuthError> {
+        if !valid_username(&input.username)
+            || input.password.len() > 256
+            || input.password.is_empty()
+        {
+            return Err(AuthError::Unauthorized(
+                "Invalid username or password".into(),
+            ));
+        }
+        let permit = self
+            .auth
+            .login_work
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| AuthError::RateLimited(1))?;
         let now_inst = Instant::now();
         if let Some(ip) = peer_ip {
             let mut limiter = self.auth.limiter.lock().await;
             if let Err(retry) = limiter.check(ip, now_inst) {
                 return Err(AuthError::RateLimited(retry));
             }
+            // Reserve an attempt before expensive work; parallel requests cannot bypass the limit.
+            limiter.record_failure(ip, now_inst);
         }
 
         let cfg = self.auth.config.read().await.clone();
@@ -269,7 +291,7 @@ impl Engine {
                 "Authentication is not enabled".into(),
             ));
         }
-        let Some(stored_hash) = cfg.password_hash else {
+        let Some(stored_hash) = cfg.password_hash.clone() else {
             return Err(AuthError::BadRequest(
                 "Admin password is not configured".into(),
             ));
@@ -280,6 +302,7 @@ impl Engine {
         let presented_pw = input.password;
 
         let ok = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
             let user_ok = bool::from(expected_user.as_bytes().ct_eq(presented_user.as_bytes()));
             let pw_ok = verify_password(&stored_hash, &presented_pw);
             user_ok && pw_ok
@@ -288,14 +311,17 @@ impl Engine {
         .map_err(|e| AuthError::Storage(e.to_string()))?;
 
         if !ok {
-            if let Some(ip) = peer_ip {
-                self.auth.limiter.lock().await.record_failure(ip, now_inst);
-            }
             return Err(AuthError::Unauthorized(
                 "Invalid username or password".into(),
             ));
         }
 
+        let _write = self.write_lock.lock().await;
+        if *self.auth.config.read().await != cfg {
+            return Err(AuthError::Unauthorized(
+                "Authentication settings changed; sign in again".into(),
+            ));
+        }
         if let Some(ip) = peer_ip {
             self.auth.limiter.lock().await.clear(ip);
         }
@@ -419,23 +445,24 @@ impl Engine {
                 .collect(),
         };
         validate_auth_config(&next).map_err(AuthError::BadRequest)?;
+        let invalidate = password_changed
+            || current.username != next.username
+            || current.enabled != next.enabled
+            || !next.enabled;
         self.storage
-            .save_auth_config(&next)
+            .replace_auth_config(
+                &next,
+                invalidate,
+                if next.enabled {
+                    current_session_id
+                } else {
+                    None
+                },
+            )
             .await
             .map_err(|e| AuthError::Storage(e.to_string()))?;
         *self.auth.config.write().await = next;
 
-        if password_changed {
-            self.storage
-                .revoke_other_sessions(current_session_id)
-                .await
-                .map_err(|e| AuthError::Storage(e.to_string()))?;
-        } else if !input.enabled {
-            self.storage
-                .revoke_other_sessions(None)
-                .await
-                .map_err(|e| AuthError::Storage(e.to_string()))?;
-        }
         Ok(())
     }
 
@@ -445,6 +472,9 @@ impl Engine {
     ) -> Result<ApiTokenIssued, String> {
         input.validate()?;
         let _write = self.write_lock.lock().await;
+        if !self.is_auth_enabled().await {
+            return Err("Enable authentication before issuing API tokens".into());
+        }
         let id = random_hex(8)?;
         let raw_hex = random_hex(24)?;
         let token = format!("npapi_{raw_hex}");
@@ -472,6 +502,60 @@ impl Engine {
 mod tests {
     use super::*;
     use std::path::Path;
+    #[tokio::test]
+    async fn password_change_revokes_other_sessions_and_all_api_tokens_atomically() {
+        let engine = Engine::open(Path::new(":memory:")).await.unwrap();
+        let configure = |password: &str, current: Option<&str>| AuthSettingsInput {
+            enabled: true,
+            username: "admin".into(),
+            current_password: current.map(str::to_string),
+            new_password: Some(password.into()),
+            session_ttl_secs: 3600,
+            allowed_origins: vec![],
+        };
+        engine
+            .save_auth_settings(configure("initial-test-password", None), false, None)
+            .await
+            .unwrap();
+        let (keep, token, _) = engine
+            .login(
+                LoginInput {
+                    username: "admin".into(),
+                    password: "initial-test-password".into(),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        let (_, other, _) = engine
+            .login(
+                LoginInput {
+                    username: "admin".into(),
+                    password: "initial-test-password".into(),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        let api = engine
+            .create_api_token(CreateApiTokenInput {
+                name: "test".into(),
+                expires_in_days: None,
+            })
+            .await
+            .unwrap();
+        engine
+            .save_auth_settings(
+                configure("changed-test-password", Some("initial-test-password")),
+                false,
+                Some(&keep),
+            )
+            .await
+            .unwrap();
+        assert!(engine.authenticate_session(&token).await.is_some());
+        assert!(engine.authenticate_session(&other).await.is_none());
+        assert!(engine.authenticate_api_token(&api.token).await.is_none());
+    }
 
     #[tokio::test]
     async fn password_hashing_sessions_rate_limit_and_api_tokens_work() {

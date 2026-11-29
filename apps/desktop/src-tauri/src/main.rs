@@ -68,7 +68,8 @@ async fn netpulse_request(
             Ok(serde_json::to_value(engine.auth_status(true, None, false, false).await).unwrap())
         }
         "save_auth_settings" => {
-            let input: AuthSettingsInput = serde_json::from_value(p).map_err(|e| e.to_string())?;
+            let input: AuthSettingsInput = serde_json::from_value(p)
+                .map_err(|_| "Invalid authentication fields".to_string())?;
             engine
                 .save_auth_settings(input, false, None)
                 .await

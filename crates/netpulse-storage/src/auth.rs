@@ -38,6 +38,32 @@ impl Storage {
         Ok(())
     }
 
+    pub async fn replace_auth_config(
+        &self,
+        cfg: &AuthConfig,
+        invalidate: bool,
+        keep_id: Option<&str>,
+    ) -> Result<()> {
+        validate_auth_config(cfg).map_err(sqlx::Error::Protocol)?;
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("INSERT INTO auth_config(id,data) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data").bind(serde_json::to_string(cfg).unwrap()).execute(&mut *tx).await?;
+        if invalidate {
+            sqlx::query("DELETE FROM auth_sessions WHERE ? IS NULL OR id != ?")
+                .bind(keep_id)
+                .bind(keep_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM api_tokens")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("UPDATE auth_sessions SET username=?")
+                .bind(&cfg.username)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
     pub async fn create_session(
         &self,
         id: &str,
@@ -94,9 +120,10 @@ impl Storage {
             return Ok(None);
         }
         let username: String = row.get("username");
-        sqlx::query("UPDATE auth_sessions SET last_used_at=? WHERE id=?")
+        sqlx::query("UPDATE auth_sessions SET last_used_at=? WHERE id=? AND last_used_at < ?")
             .bind(ts)
             .bind(&id)
+            .bind(ts - 30)
             .execute(&self.pool)
             .await?;
         Ok(Some((id, username)))
@@ -197,9 +224,10 @@ impl Storage {
         if expires_at.is_some_and(|exp| exp <= ts) {
             return Ok(false);
         }
-        sqlx::query("UPDATE api_tokens SET last_used_at=? WHERE id=?")
+        sqlx::query("UPDATE api_tokens SET last_used_at=? WHERE id=? AND (last_used_at IS NULL OR last_used_at < ?)")
             .bind(ts)
             .bind(&id)
+            .bind(ts-30)
             .execute(&self.pool)
             .await?;
         Ok(true)

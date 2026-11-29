@@ -92,7 +92,9 @@ impl TlsListener {
         let acceptor = TlsAcceptor::from(tls_config);
         let (tx, rx) = mpsc::channel(128);
         let accept_task = tokio::spawn(async move {
+            let mut handshakes = tokio::task::JoinSet::new();
             loop {
+                while handshakes.try_join_next().is_some() {}
                 let (stream, peer) = match tcp.accept().await {
                     Ok(pair) => pair,
                     Err(err) => {
@@ -101,9 +103,13 @@ impl TlsListener {
                         continue;
                     }
                 };
+                if handshakes.len() >= 128 {
+                    drop(stream);
+                    continue;
+                }
                 let acceptor = acceptor.clone();
                 let tx = tx.clone();
-                tokio::spawn(async move {
+                handshakes.spawn(async move {
                     match tokio::time::timeout(Duration::from_secs(10), acceptor.accept(stream))
                         .await
                     {

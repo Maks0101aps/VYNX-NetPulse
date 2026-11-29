@@ -44,7 +44,12 @@ pub fn valid_origin(s: &str) -> bool {
     else {
         return false;
     };
-    !rest.is_empty() && !rest.contains('/') && !rest.contains('?') && !rest.contains('#')
+    !rest.is_empty()
+        && !rest.contains('/')
+        && !rest.contains('?')
+        && !rest.contains('#')
+        && url::Url::parse(trimmed)
+            .is_ok_and(|u| u.has_host() && u.username().is_empty() && u.password().is_none())
 }
 
 pub fn validate_auth_config(cfg: &AuthConfig) -> Result<(), String> {
@@ -78,14 +83,14 @@ pub struct AuthStatus {
     pub active_sessions: usize,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LoginInput {
     pub username: String,
     pub password: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AuthSettingsInput {
     pub enabled: bool,

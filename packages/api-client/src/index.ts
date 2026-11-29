@@ -247,8 +247,12 @@ export function subscribe(
           onStatus(false);
         }
       };
-      socket.onclose = () => {
+      socket.onclose = (event) => {
         onStatus(false);
+        if (event.code === 1008) {
+          unauthorizedHandler?.();
+          return;
+        }
         if (!stopped) timer = setTimeout(connect, 2500);
       };
       socket.onerror = () => socket?.close();
