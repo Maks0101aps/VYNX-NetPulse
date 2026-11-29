@@ -740,9 +740,23 @@ mod tests {
 
         server.abort();
 
-        let missing =
-            collect_docker_status(Some("unix:///tmp/nonexistent-netpulse-docker.sock")).await;
+        // Use an unavailable native endpoint, rather than a Unix endpoint on every OS.
+        #[cfg(unix)]
+        let endpoint = "unix:///tmp/nonexistent-netpulse-docker.sock";
+        #[cfg(windows)]
+        let endpoint = r"\\.\pipe\netpulse-nonexistent-test-pipe";
+        let missing = collect_docker_status(Some(endpoint)).await;
         assert_eq!(missing.state, "unavailable");
         assert!(missing.error.is_some());
+    }
+    #[tokio::test]
+    async fn unsupported_platform_endpoints_report_configuration_error() {
+        #[cfg(windows)]
+        let endpoint = "unix:///tmp/netpulse.sock";
+        #[cfg(unix)]
+        let endpoint = r"\\.\pipe\docker_engine";
+        let result = collect_docker_status(Some(endpoint)).await;
+        assert_eq!(result.state, "error");
+        assert!(result.error.is_some());
     }
 }
