@@ -11,13 +11,34 @@ await mkdir(output, { recursive: true });
 const directory = await mkdtemp(join(tmpdir(), "netpulse-desktop-"));
 const executable = resolve(
   process.env.NETPULSE_DESKTOP_BINARY ??
-    `target/debug/netpulse-desktop${process.platform === "win32" ? ".exe" : ""}`,
+    `target/release/netpulse-desktop${process.platform === "win32" ? ".exe" : ""}`,
 );
 const port = process.env.NETPULSE_DRIVER_PORT ?? "4444";
 const base = `http://127.0.0.1:${port}`;
 const windows = process.platform === "win32";
+const debugPort = process.env.NETPULSE_WEBVIEW_PORT ?? "9222";
 let logs = "",
   session;
+const application = windows
+  ? spawn(executable, [], {
+      env: {
+        ...process.env,
+        TAURI_WEBVIEW_AUTOMATION: "true",
+        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debugPort}`,
+        WEBVIEW2_USER_DATA_FOLDER: join(directory, "webview"),
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    })
+  : undefined;
+if (application) {
+  for (const stream of [application.stdout, application.stderr])
+    stream.on("data", (d) => {
+      logs = (logs + d).slice(-20000);
+    });
+  application.on("error", (e) => {
+    logs += e.message;
+  });
+}
 const driver = spawn(
   windows
     ? "msedgedriver.exe"
@@ -74,6 +95,8 @@ async function ipc(action, payload = {}) {
 async function waitFor(fn, description) {
   for (let i = 0; i < 60; i++) {
     if (driver.exitCode !== null) throw Error("tauri-driver exited: " + logs);
+    if (application && application.exitCode !== null)
+      throw Error("Desktop exited: " + application.exitCode + "\n" + logs);
     try {
       const result = await fn();
       if (result) return result;
@@ -95,10 +118,20 @@ async function screenshot(name) {
 }
 try {
   await waitFor(() => command("GET", "/status"), "native driver readiness");
+  if (windows)
+    await waitFor(async () => {
+      const r = await fetch(`http://127.0.0.1:${debugPort}/json/version`, {
+        signal: AbortSignal.timeout(2000),
+      });
+      return r.ok;
+    }, "actual WebView2 process debugging endpoint");
   const created = await command("POST", "/session", {
     capabilities: {
       alwaysMatch: windows
-        ? { browserName: "webview2", "ms:edgeOptions": { binary: executable } }
+        ? {
+            browserName: "webview2",
+            "ms:edgeOptions": { debuggerAddress: `127.0.0.1:${debugPort}` },
+          }
         : { "tauri:options": { application: executable } },
     },
   });
@@ -196,6 +229,7 @@ try {
 } finally {
   if (session) await command("DELETE", `/session/${session}`).catch(() => {});
   driver.kill();
+  application?.kill();
   await writeFile(join(output, `${process.platform}-driver.log`), logs);
   await rm(directory, {
     recursive: true,
