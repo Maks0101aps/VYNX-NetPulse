@@ -7,10 +7,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import https from "node:https";
 import net from "node:net";
+import { openStream, revokedStream } from "./ws-probe.mjs";
 
 async function freePort() {
   const srv = net.createServer();
-  await new Promise((res, rej) => srv.once("error", rej).listen(0, "127.0.0.1", res));
+  await new Promise((res, rej) =>
+    srv.once("error", rej).listen(0, "127.0.0.1", res),
+  );
   const p = srv.address().port;
   await new Promise((res) => srv.close(res));
   return p;
@@ -18,8 +21,12 @@ async function freePort() {
 
 const directory = await mkdtemp(join(tmpdir(), "netpulse-auth-"));
 const ext = process.platform === "win32" ? ".exe" : "";
-const serverBin = resolve(process.env.NETPULSE_BINARY ?? `target/debug/netpulse-server${ext}`);
-const agentBin = resolve(process.env.NETPULSE_AGENT_BINARY ?? `target/debug/netpulse-agent${ext}`);
+const serverBin = resolve(
+  process.env.NETPULSE_BINARY ?? `target/debug/netpulse-server${ext}`,
+);
+const agentBin = resolve(
+  process.env.NETPULSE_AGENT_BINARY ?? `target/debug/netpulse-agent${ext}`,
+);
 const delay = (ms) => new Promise((res) => setTimeout(res, ms));
 
 // 1. Verify non-loopback binding without auth/TLS refuses to start.
@@ -72,7 +79,11 @@ async function start(envOverrides = {}) {
         });
         if (ok) return;
       } else {
-        if ((await fetch(base + "/health", { headers: { Connection: "close" } })).ok) return;
+        if (
+          (await fetch(base + "/health", { headers: { Connection: "close" } }))
+            .ok
+        )
+          return;
       }
     } catch {}
     await delay(100);
@@ -130,7 +141,10 @@ try {
   const locked = await fetch(base + "/api/auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/json", Connection: "close" },
-    body: JSON.stringify({ username: "admin", password: "correct-horse-battery-staple" }),
+    body: JSON.stringify({
+      username: "admin",
+      password: "correct-horse-battery-staple",
+    }),
   });
   assert.equal(locked.status, 429);
   assert.ok(locked.headers.get("retry-after"));
@@ -143,7 +157,10 @@ try {
   const loginRes = await fetch(base + "/api/auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/json", Connection: "close" },
-    body: JSON.stringify({ username: "admin", password: "correct-horse-battery-staple" }),
+    body: JSON.stringify({
+      username: "admin",
+      password: "correct-horse-battery-staple",
+    }),
   });
   assert.equal(loginRes.status, 200);
   const setCookie = loginRes.headers.get("set-cookie");
@@ -160,10 +177,15 @@ try {
     ).status,
     200,
   );
+  const cookieStream = await openStream(port, { Cookie: cookie });
   // Create API token and verify Bearer auth.
   const tokRes = await fetch(base + "/api/auth/tokens", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Cookie: cookie, Connection: "close" },
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: cookie,
+      Connection: "close",
+    },
     body: JSON.stringify({ name: "Smoke CLI", expires_in_days: 7 }),
   });
   assert.equal(tokRes.status, 200);
@@ -173,18 +195,50 @@ try {
   assert.equal(
     (
       await fetch(base + "/api/snapshot", {
-        headers: { Authorization: `Bearer ${issued.token}`, Connection: "close" },
+        headers: {
+          Authorization: `Bearer ${issued.token}`,
+          Connection: "close",
+        },
       })
     ).status,
     200,
   );
 
+  const tokenStream = await openStream(port, {
+    Authorization: `Bearer ${issued.token}`,
+  });
+  const revoke = await fetch(base + "/api/auth/tokens/revoke", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: cookie,
+      Connection: "close",
+    },
+    body: JSON.stringify({ id: issued.summary.id }),
+  });
+  assert.equal(revoke.status, 200);
+  assert.equal(await revokedStream(tokenStream), 1008);
+  const replacement = await fetch(base + "/api/auth/tokens", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: cookie,
+      Connection: "close",
+    },
+    body: JSON.stringify({ name: "Replacement token", expires_in_days: 7 }),
+  });
+  const newToken = await replacement.json();
+  Object.assign(issued, newToken);
   // Clear history preserves auth config & API tokens.
   assert.equal(
     (
       await fetch(base + "/api/history", {
         method: "DELETE",
-        headers: { "Content-Type": "application/json", Cookie: cookie, Connection: "close" },
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: cookie,
+          Connection: "close",
+        },
         body: "{}",
       })
     ).status,
@@ -193,7 +247,10 @@ try {
   assert.equal(
     (
       await fetch(base + "/api/snapshot", {
-        headers: { Authorization: `Bearer ${issued.token}`, Connection: "close" },
+        headers: {
+          Authorization: `Bearer ${issued.token}`,
+          Connection: "close",
+        },
       })
     ).status,
     200,
@@ -202,17 +259,32 @@ try {
   // Register an agent for TLS test before switching to HTTPS.
   await fetch(base + "/api/agents/config", {
     method: "PUT",
-    headers: { "Content-Type": "application/json", Cookie: cookie, Connection: "close" },
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: cookie,
+      Connection: "close",
+    },
     body: JSON.stringify({
       enabled: false,
       bind: "127.0.0.1:8752",
-      agents: [{ id: "tls-node", name: "TLS Node", allowed_ip: "127.0.0.1", enabled: true }],
+      agents: [
+        {
+          id: "tls-node",
+          name: "TLS Node",
+          allowed_ip: "127.0.0.1",
+          enabled: true,
+        },
+      ],
     }),
   });
   const agentTok = await (
     await fetch(base + "/api/agents/token", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookie, Connection: "close" },
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: cookie,
+        Connection: "close",
+      },
       body: JSON.stringify({ agent_id: "tls-node" }),
     })
   ).json();
@@ -220,7 +292,11 @@ try {
   // Logout revokes cookie session.
   await fetch(base + "/api/auth/logout", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Cookie: cookie, Connection: "close" },
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: cookie,
+      Connection: "close",
+    },
     body: "{}",
   });
   assert.equal(
@@ -231,6 +307,8 @@ try {
     ).status,
     401,
   );
+
+  assert.equal(await revokedStream(cookieStream), 1008);
 
   // 3. Test real TLS with a test CA + leaf cert for 127.0.0.1.
   await stop();
@@ -334,7 +412,12 @@ try {
       },
     );
     req.on("error", rejectReq);
-    req.end(JSON.stringify({ username: "admin", password: "correct-horse-battery-staple" }));
+    req.end(
+      JSON.stringify({
+        username: "admin",
+        password: "correct-horse-battery-staple",
+      }),
+    );
   });
   assert.equal(tlsLogin.status, 200);
   assert.ok(tlsLogin.hsts?.includes("max-age="));

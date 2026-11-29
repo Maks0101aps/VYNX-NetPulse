@@ -10,7 +10,9 @@ import net from "node:net";
 
 async function freePort() {
   const srv = net.createServer();
-  await new Promise((res, rej) => srv.once("error", rej).listen(0, "127.0.0.1", res));
+  await new Promise((res, rej) =>
+    srv.once("error", rej).listen(0, "127.0.0.1", res),
+  );
   const p = srv.address().port;
   await new Promise((res) => srv.close(res));
   return p;
@@ -20,7 +22,9 @@ const directory = await mkdtemp(join(tmpdir(), "netpulse-docker-"));
 const port = await freePort();
 const base = `http://127.0.0.1:${port}/api/`;
 const ext = process.platform === "win32" ? ".exe" : "";
-const serverBin = resolve(process.env.NETPULSE_BINARY ?? `target/debug/netpulse-server${ext}`);
+const serverBin = resolve(
+  process.env.NETPULSE_BINARY ?? `target/debug/netpulse-server${ext}`,
+);
 
 // Start a local Docker Engine API HTTP server over loopback TCP.
 const dockerServer = http.createServer((req, res) => {
@@ -37,11 +41,21 @@ const dockerServer = http.createServer((req, res) => {
           State: "running",
           Status: "Up 2 minutes",
           Created: 1700000000,
-          Ports: [{ IP: "127.0.0.1", PrivatePort: 443, PublicPort: 8443, Type: "tcp" }],
+          Ports: [
+            {
+              IP: "127.0.0.1",
+              PrivatePort: 443,
+              PublicPort: 8443,
+              Type: "tcp",
+            },
+          ],
         },
       ]),
     );
-  } else if (req.url === "/containers/0123456789abcdef0123456789abcdef/stats?stream=false") {
+  } else if (
+    req.url ===
+    "/containers/0123456789abcdef0123456789abcdef/stats?stream=false"
+  ) {
     res.end(
       JSON.stringify({
         cpu_stats: {
@@ -93,7 +107,13 @@ async function start() {
   for (let i = 0; i < 100; i++) {
     if (child.exitCode !== null) throw Error(logs);
     try {
-      if ((await fetch(base.replace("/api/", "/health"), { headers: { Connection: "close" } })).ok)
+      if (
+        (
+          await fetch(base.replace("/api/", "/health"), {
+            headers: { Connection: "close" },
+          })
+        ).ok
+      )
         return;
     } catch {}
     await delay(100);
@@ -149,7 +169,11 @@ try {
   const bad = await fetch(base + "docker/config", {
     method: "PUT",
     headers: { "Content-Type": "application/json", Connection: "close" },
-    body: JSON.stringify({ enabled: true, endpoint: "tcp://192.0.2.10:2375", interval_secs: 10 }),
+    body: JSON.stringify({
+      enabled: true,
+      endpoint: "tcp://192.0.2.10:2375",
+      interval_secs: 10,
+    }),
   });
   assert.equal(bad.status, 400);
 
@@ -172,17 +196,30 @@ try {
   assert.ok(Math.abs(status.containers[0].cpu_percent - 80.0) < 0.01);
   assert.equal(status.containers[0].memory_usage, 50000000);
 
-  const history = await api("docker/history?container_id=0123456789ab&seconds=3600");
+  const history = await api(
+    "docker/history?container_id=0123456789abcdef0123456789abcdef&seconds=3600",
+  );
   assert.ok(history.length >= 1);
 
   await stop();
   await start();
   const cfgAfter = await api("docker/config");
   assert.equal(cfgAfter.enabled, true);
-  assert.ok((await api("docker/history?container_id=0123456789ab&seconds=3600")).length >= 1);
+  assert.ok(
+    (
+      await api(
+        "docker/history?container_id=0123456789abcdef0123456789abcdef&seconds=3600",
+      )
+    ).length >= 1,
+  );
 
   await api("history", "DELETE");
-  assert.deepEqual(await api("docker/history?container_id=0123456789ab&seconds=3600"), []);
+  assert.deepEqual(
+    await api(
+      "docker/history?container_id=0123456789abcdef0123456789abcdef&seconds=3600",
+    ),
+    [],
+  );
   assert.equal((await api("docker/config")).enabled, true);
 
   console.log(
