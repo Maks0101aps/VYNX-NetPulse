@@ -239,7 +239,7 @@ impl Engine {
             auth_enabled: cfg.enabled,
             authenticated,
             username: if cfg.enabled {
-                session_username
+                session_username.or_else(|| authenticated.then(|| cfg.username.clone()))
             } else {
                 Some(cfg.username)
             },

@@ -258,6 +258,8 @@ impl AgentSampler {
             });
         }
         interfaces.sort_by(|a, b| a.name.cmp(&b.name));
+        self.previous
+            .retain(|name, _| interfaces.iter().any(|i| i.name == *name));
 
         let ts = now();
         AgentReport {

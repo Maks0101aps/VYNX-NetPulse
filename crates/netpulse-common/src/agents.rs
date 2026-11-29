@@ -226,9 +226,9 @@ pub fn validate_agent_report(report: &AgentReport) -> Result<(), String> {
     }
     for d in &report.host.disks {
         if d.mount.is_empty()
-            || d.mount.len() > 1024
+            || d.mount.chars().count() > 1024
             || d.mount.chars().any(char::is_control)
-            || d.filesystem.len() > 80
+            || d.filesystem.chars().count() > 80
             || d.filesystem.chars().any(char::is_control)
         {
             return Err("Invalid agent disk entry".into());
@@ -241,7 +241,7 @@ pub fn validate_agent_report(report: &AgentReport) -> Result<(), String> {
     }
     for i in &report.interfaces {
         if i.name.is_empty()
-            || i.name.len() > 128
+            || i.name.chars().count() > 128
             || i.name.chars().any(char::is_control)
             || i.kind.len() > 32
             || i.status.len() > 32
