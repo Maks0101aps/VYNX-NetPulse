@@ -288,7 +288,9 @@ try {
         new URLSearchParams({
           profile_id: "test-snmp",
           if_index: String(interfaces[0].index),
-          seconds: "3600",
+          // One-second history buckets keep consecutive five-second polls distinct.
+          // An hour uses six-second buckets and can correctly merge both readings.
+          seconds: "600",
         }),
     );
     assert.ok(history.length >= 2);

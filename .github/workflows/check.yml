@@ -101,7 +101,27 @@ jobs:
         run: xvfb-run -a node scripts/desktop-smoke.mjs
       - name: Run actual Windows desktop
         if: runner.os == 'Windows'
-        run: node scripts/desktop-smoke.mjs
+        env:
+          NETPULSE_WEBVIEW_PORT: "9222"
+        shell: pwsh
+        run: |
+          # Elevated hosted runners cannot pass WebView2 automation flags through env vars.
+          # https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/security#for-an-elevated-host-app-use-appropriate-override-flags
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Path $policy -Force | Out-Null
+          foreach ($applicationId in @('netpulse-desktop.exe', 'technology.vynx.netpulse')) {
+            New-ItemProperty -Path $policy -Name $applicationId -PropertyType String -Value '--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1' -Force | Out-Null
+          }
+          node scripts/desktop-smoke.mjs
+          exit $LASTEXITCODE
+      - name: Remove runner-only WebView2 automation policy
+        if: always() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          foreach ($applicationId in @('netpulse-desktop.exe', 'technology.vynx.netpulse')) {
+            Remove-ItemProperty -Path $policy -Name $applicationId -ErrorAction SilentlyContinue
+          }
       - name: Retain native runtime evidence
         if: always()
         uses: actions/upload-artifact@v4
