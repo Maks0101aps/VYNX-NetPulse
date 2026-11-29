@@ -4,7 +4,7 @@ impl Storage {
         sqlx::raw_sql("CREATE TABLE IF NOT EXISTS alert_config(id INTEGER PRIMARY KEY CHECK(id=1),data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS alert_events(id INTEGER PRIMARY KEY AUTOINCREMENT,timestamp INTEGER NOT NULL,data TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS alert_events_time ON alert_events(timestamp);
-        PRAGMA user_version=4;").execute(&self.pool).await?;
+        ").execute(&self.pool).await?;
         Ok(())
     }
     pub async fn alert_rules(&self) -> Result<Vec<AlertRule>> {

@@ -11,6 +11,7 @@
     seriesLabels = ["Download", "Upload"],
     chartLabel,
     missing = "Unavailable",
+    percentMax = 100,
   }: {
     samples: {
       timestamp: number;
@@ -24,6 +25,7 @@
     valueUnit?: "Mbps" | "bytes" | "percent";
     chartLabel?: string;
     missing?: string;
+    percentMax?: number;
     seriesLabels?: [string, string];
   } = $props();
   let element: HTMLDivElement;
@@ -82,7 +84,7 @@
           y: {
             range: (_u, min, max) =>
               valueUnit === "percent" && !latency
-                ? [0, 100]
+                ? [0, Math.max(100, percentMax)]
                 : [
                     Math.min(0, min),
                     Math.max(

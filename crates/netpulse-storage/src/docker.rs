@@ -6,7 +6,7 @@ impl Storage {
             "CREATE TABLE IF NOT EXISTS docker_config(id INTEGER PRIMARY KEY CHECK(id=1),data TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS container_samples(id INTEGER PRIMARY KEY AUTOINCREMENT,container_id TEXT NOT NULL,timestamp INTEGER NOT NULL,cpu_percent REAL,memory_percent REAL,memory_usage REAL);
             CREATE INDEX IF NOT EXISTS container_samples_time ON container_samples(container_id,timestamp);
-            PRAGMA user_version=6;",
+            ",
         )
         .execute(&self.pool)
         .await?;

@@ -6,7 +6,7 @@ impl Storage {
             "CREATE TABLE IF NOT EXISTS agent_config(id INTEGER PRIMARY KEY CHECK(id=1),data TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS agent_samples(id INTEGER PRIMARY KEY AUTOINCREMENT,agent_id TEXT NOT NULL,timestamp INTEGER NOT NULL,cpu_percent REAL,memory_percent REAL,swap_percent REAL);
             CREATE INDEX IF NOT EXISTS agent_samples_time ON agent_samples(agent_id,timestamp);
-            PRAGMA user_version=5;",
+            ",
         )
         .execute(&self.pool)
         .await?;

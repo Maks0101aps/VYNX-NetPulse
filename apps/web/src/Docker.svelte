@@ -14,7 +14,13 @@
     type DockerStatus,
     type ContainerHistoryPoint,
   } from "@netpulse/api-client";
-  import { bytes, time, statusName, download, csvCell } from "./telemetry/format";
+  import {
+    bytes,
+    time,
+    statusName,
+    download,
+    csvCell,
+  } from "./telemetry/format";
   import { uk } from "./i18n";
 
   let {
@@ -118,7 +124,13 @@
   function exportCsv() {
     if (!selectedId || !history.length) return;
     const rows = [
-      ["timestamp", "container_id", "cpu_percent", "memory_percent", "memory_usage_bytes"],
+      [
+        "timestamp",
+        "container_id",
+        "cpu_percent",
+        "memory_percent",
+        "memory_usage_bytes",
+      ],
       ...history.map((p) => [
         new Date(p.timestamp * 1000).toISOString(),
         selectedId,
@@ -173,7 +185,11 @@
     {t("Read-only local Docker Engine API monitoring. Disabled by default.")}
   </span>
   <div class="docker-actions">
-    <button class="button secondary" disabled={busy} onclick={() => refreshStatus()}>
+    <button
+      class="button secondary"
+      disabled={busy}
+      onclick={() => refreshStatus()}
+    >
       <RefreshCw size={14} />{t("Refresh")}
     </button>
     <button class="button primary" disabled={busy || !dirty} onclick={save}>
@@ -193,7 +209,8 @@
         <h2>{t("Docker Engine connection")}</h2>
         <p class="mono">
           {status?.endpoint ?? t("OS default socket (/var/run/docker.sock)")}
-          {#if status?.engine_version} · v{status.engine_version}{/if}
+          {#if status?.engine_version}
+            · v{status.engine_version}{/if}
         </p>
       </div>
       <span class="badge" class:ok={status?.state === "connected"}>
@@ -244,7 +261,9 @@
     </section>
     <section class="panel docker-stat">
       <div>{t("Updated")}</div>
-      <strong class="small-strong">{time(status?.last_updated, language)}</strong>
+      <strong class="small-strong">
+        {time(status?.last_updated, language)}
+      </strong>
       <small>{t("Bounded to 128 containers")}</small>
     </section>
   </div>
@@ -340,7 +359,9 @@
     <section class="panel">
       <div class="panel-header">
         <div>
-          <h2>{t("Container resource history")} · {selectedName || selectedId}</h2>
+          <h2>
+            {t("Container resource history")} · {selectedName || selectedId}
+          </h2>
           <p class="mono">{selectedId}</p>
         </div>
         <div class="docker-actions">
@@ -372,6 +393,10 @@
               samples={chartSamples}
               {light}
               valueUnit="percent"
+              percentMax={Math.max(
+                100,
+                ...history.map((s) => s.cpu_percent ?? 0),
+              ) * 1.05}
               seriesLabels={[t("CPU"), t("Memory")]}
               chartLabel={t("Container resource history")}
               missing={t("Unavailable")}

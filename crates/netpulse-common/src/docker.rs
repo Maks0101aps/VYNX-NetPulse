@@ -33,7 +33,17 @@ pub fn valid_docker_endpoint(endpoint: &str) -> bool {
         return !trimmed.contains("..");
     }
     if trimmed.starts_with("npipe://") || trimmed.starts_with(r"\\.\pipe\") {
-        return !trimmed.contains("..");
+        let pipe = trimmed
+            .strip_prefix("npipe://")
+            .map(|s| s.replace('/', r"\"))
+            .unwrap_or_else(|| trimmed.to_string());
+        return pipe.strip_prefix(r"\\.\pipe\").is_some_and(|name| {
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+                && !name.contains("..")
+        });
     }
     if let Some(host_port) = trimmed
         .strip_prefix("tcp://")

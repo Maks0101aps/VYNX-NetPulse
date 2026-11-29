@@ -56,10 +56,17 @@ pub(crate) async fn run(engine: Arc<Engine>) {
         }
 
         let epoch = engine.host_epoch.load(Ordering::Acquire);
-        let next = netpulse_docker::collect_docker_status(cfg.endpoint.as_deref()).await;
+        let next = tokio::select! {
+            next=netpulse_docker::collect_docker_status(cfg.endpoint.as_deref())=>next,
+            _=config_changed.changed()=>continue,
+            _=shutdown.changed()=>break,
+        };
+        let _write = engine.write_lock.lock().await;
+        if *engine.docker.config.read().await != cfg {
+            continue;
+        }
         let ts = next.last_updated.unwrap_or_else(now);
         let persist_err = if next.state == "connected" && !next.containers.is_empty() {
-            let _write = engine.write_lock.lock().await;
             if epoch == engine.host_epoch.load(Ordering::Acquire) {
                 engine
                     .storage
@@ -82,6 +89,7 @@ pub(crate) async fn run(engine: Arc<Engine>) {
             });
         }
         *engine.docker.status.write().await = final_status;
+        drop(_write);
 
         tokio::select! {
             _ = tokio::time::sleep(Duration::from_secs(cfg.interval_secs)) => {},
@@ -126,5 +134,48 @@ impl Engine {
         let next_gen = *self.docker.notify.borrow() + 1;
         let _ = self.docker.notify.send(next_gen);
         Ok(config)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn changing_configuration_and_shutdown_cancel_a_stalled_poll() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (accepted, waiting) = tokio::sync::oneshot::channel();
+        let server = tokio::spawn(async move {
+            let (_socket, _) = listener.accept().await.unwrap();
+            let _ = accepted.send(());
+            std::future::pending::<()>().await;
+        });
+        let engine = Engine::open(std::path::Path::new(":memory:"))
+            .await
+            .unwrap();
+        engine
+            .save_docker_config(DockerConfig {
+                enabled: true,
+                endpoint: Some(format!("tcp://{address}")),
+                interval_secs: 5,
+            })
+            .await
+            .unwrap();
+        let worker = tokio::spawn(run(engine.clone()));
+        tokio::time::timeout(Duration::from_secs(2), waiting)
+            .await
+            .unwrap()
+            .unwrap();
+        engine
+            .save_docker_config(DockerConfig::default())
+            .await
+            .unwrap();
+        engine.stop();
+        tokio::time::timeout(Duration::from_secs(1), worker)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(engine.docker_status().await.state, "disabled");
+        server.abort();
     }
 }

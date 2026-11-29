@@ -169,7 +169,10 @@ async fn http_get_raw<S: AsyncRead + AsyncWrite + Unpin>(
     let body = if is_chunked {
         decode_chunked(raw_body)?
     } else if let Some(len) = content_length {
-        raw_body.get(..len).unwrap_or(raw_body).to_vec()
+        raw_body
+            .get(..len)
+            .ok_or("Truncated Docker HTTP body")?
+            .to_vec()
     } else {
         raw_body.to_vec()
     };
@@ -184,18 +187,21 @@ fn decode_chunked(mut input: &[u8]) -> Result<Vec<u8>, String> {
         let size = usize::from_str_radix(size_hex, 16).map_err(|_| "Invalid chunk size")?;
         input = &input[pos + 2..];
         if size == 0 {
-            break;
+            return Ok(out);
         }
-        if input.len() < size + 2 {
+        if size > MAX_RESPONSE_BYTES || size > input.len().saturating_sub(2) {
             return Err("Truncated chunked response from Docker".into());
         }
         if out.len() + size > MAX_RESPONSE_BYTES {
             return Err("Decoded Docker response exceeded 4 MiB".into());
         }
         out.extend_from_slice(&input[..size]);
+        if input.get(size..size + 2) != Some(b"\r\n") {
+            return Err("Invalid Docker chunk delimiter".into());
+        }
         input = &input[size + 2..];
     }
-    Ok(out)
+    Err("Missing terminal Docker chunk".into())
 }
 
 async fn docker_get(endpoint: &Endpoint, path: &str) -> Result<Vec<u8>, String> {
@@ -219,6 +225,14 @@ async fn docker_get(endpoint: &Endpoint, path: &str) -> Result<Vec<u8>, String> 
                 let stream = tokio::net::TcpStream::connect(addr)
                     .await
                     .map_err(|e| format!("Docker TCP endpoint unavailable ({addr}): {e}"))?;
+                if !stream
+                    .peer_addr()
+                    .map_err(|e| e.to_string())?
+                    .ip()
+                    .is_loopback()
+                {
+                    return Err("Docker TCP must resolve to loopback".into());
+                }
                 http_get_raw(stream, path).await?
             }
         };
@@ -275,7 +289,7 @@ struct ApiContainer {
 #[derive(Deserialize, Default)]
 struct ApiCpuUsage {
     #[serde(default)]
-    total_usage: u64,
+    total_usage: Option<u64>,
     #[serde(default)]
     percpu_usage: Option<Vec<u64>>,
 }
@@ -294,6 +308,8 @@ struct ApiCpuStats {
 struct ApiMemoryDetails {
     #[serde(default)]
     cache: Option<u64>,
+    #[serde(default)]
+    total_inactive_file: Option<u64>,
     #[serde(default)]
     inactive_file: Option<u64>,
 }
@@ -369,7 +385,8 @@ fn parse_stats(s: ApiStats) -> ParsedStats {
         .cpu_stats
         .cpu_usage
         .total_usage
-        .checked_sub(s.precpu_stats.cpu_usage.total_usage);
+        .zip(s.precpu_stats.cpu_usage.total_usage)
+        .and_then(|(cur, prev)| cur.checked_sub(prev));
     let system_delta = s
         .cpu_stats
         .system_cpu_usage
@@ -399,12 +416,13 @@ fn parse_stats(s: ApiStats) -> ParsedStats {
         .memory_stats
         .stats
         .as_ref()
-        .and_then(|st| st.inactive_file.or(st.cache))
+        .and_then(|st| st.inactive_file.or(st.total_inactive_file).or(st.cache))
         .unwrap_or(0);
     let memory_usage = s.memory_stats.usage.map(|u| u.saturating_sub(cache));
     let memory_limit = s.memory_stats.limit.filter(|&l| l > 0);
     let memory_percent = memory_usage
         .zip(memory_limit)
+        .filter(|(used, limit)| used <= limit)
         .map(|(u, l)| (u as f64 / l as f64) * 100.0)
         .filter(|v| v.is_finite() && *v >= 0.0);
 
@@ -509,6 +527,18 @@ pub async fn collect_docker_status(explicit_endpoint: Option<&str>) -> DockerSta
     };
 
     let containers_total = raw_containers.len();
+    if raw_containers
+        .iter()
+        .any(|c| c.id.is_empty() || c.id.len() > 64 || !c.id.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return DockerStatus {
+            enabled: true,
+            state: "error".into(),
+            endpoint: Some(ep_display),
+            error: Some("Invalid Docker container identity".into()),
+            ..Default::default()
+        };
+    }
     let containers_truncated = raw_containers.len() > MAX_CONTAINERS;
     let containers_running = raw_containers
         .iter()
@@ -517,7 +547,7 @@ pub async fn collect_docker_status(explicit_endpoint: Option<&str>) -> DockerSta
 
     let bounded: Vec<ApiContainer> = raw_containers.into_iter().take(MAX_CONTAINERS).collect();
     let sem = Arc::new(Semaphore::new(6));
-    let mut stats_tasks = Vec::new();
+    let mut stats_tasks = tokio::task::JoinSet::new();
     for c in bounded
         .iter()
         .filter(|c| c.state.eq_ignore_ascii_case("running"))
@@ -526,18 +556,18 @@ pub async fn collect_docker_status(explicit_endpoint: Option<&str>) -> DockerSta
         let id = c.id.clone();
         let ep = endpoint.clone();
         let sem_ref = sem.clone();
-        stats_tasks.push(tokio::spawn(async move {
+        stats_tasks.spawn(async move {
             let _permit = sem_ref.acquire().await.ok()?;
             let path = format!("/containers/{id}/stats?stream=false");
             let body = docker_get(&ep, &path).await.ok()?;
             let parsed: ApiStats = serde_json::from_slice(&body).ok()?;
             Some((id, parse_stats(parsed)))
-        }));
+        });
     }
 
     let mut stats_map: HashMap<String, ParsedStats> = HashMap::new();
-    for handle in stats_tasks {
-        if let Ok(Some((id, st))) = handle.await {
+    while let Some(result) = stats_tasks.join_next().await {
+        if let Ok(Some((id, st))) = result {
             stats_map.insert(id, st);
         }
     }
@@ -549,7 +579,12 @@ pub async fn collect_docker_status(explicit_endpoint: Option<&str>) -> DockerSta
             let name = c
                 .names
                 .first()
-                .map(|n| n.trim_start_matches('/').to_string())
+                .map(|n| {
+                    n.trim_start_matches('/')
+                        .chars()
+                        .take(256)
+                        .collect::<String>()
+                })
                 .filter(|n| !n.is_empty())
                 .unwrap_or_else(|| short_id.clone());
             let mut ports: Vec<String> = c
@@ -571,7 +606,7 @@ pub async fn collect_docker_status(explicit_endpoint: Option<&str>) -> DockerSta
             ports.dedup();
             let st = stats_map.remove(&c.id);
             DockerContainer {
-                id: short_id,
+                id: c.id,
                 name,
                 image: c.image.chars().take(256).collect(),
                 state: c.state,
@@ -608,6 +643,19 @@ pub async fn collect_docker_status(explicit_endpoint: Option<&str>) -> DockerSta
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rejects_incomplete_chunking_and_does_not_fabricate_missing_cpu_counters() {
+        for body in [
+            b"ffffffffffffffff\r\n".as_slice(),
+            b"4\r\nabc",
+            b"1\r\naXX0\r\n\r\n",
+            b"1\r\na\r\n",
+        ] {
+            assert!(decode_chunked(body).is_err());
+        }
+        let stats:ApiStats=serde_json::from_str(r#"{"cpu_stats":{"system_cpu_usage":200,"online_cpus":2},"precpu_stats":{"system_cpu_usage":100}}"#).unwrap();
+        assert_eq!(parse_stats(stats).cpu_percent, None);
+    }
     use tokio::io::{AsyncBufReadExt, BufReader};
 
     fn chunked(body: &str) -> Vec<u8> {
