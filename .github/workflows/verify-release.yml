@@ -1,0 +1,29 @@
+name: Verify published release downloads
+on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/verify-release.mjs
+      - .github/workflows/verify-release.yml
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published stable release tag to verify
+        default: v0.3.0
+        required: true
+        type: string
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify downloaded bytes and normalize checksum filenames
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || 'v0.3.0' }}
+        run: node scripts/verify-release.mjs

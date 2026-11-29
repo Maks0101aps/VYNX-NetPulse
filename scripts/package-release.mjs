@@ -43,7 +43,8 @@ async function collect(dir) {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) await collect(path);
     else if (/\.(deb|AppImage|msi|exe)$/.test(entry.name))
-      await copyFile(path, join(output, entry.name));
+      // GitHub replaces spaces with dots in uploaded asset names.
+      await copyFile(path, join(output, entry.name.replaceAll(" ", ".")));
   }
 }
 await collect("target/release/bundle");
