@@ -18,6 +18,7 @@ use sysinfo::Networks;
 use tokio::sync::{broadcast, Mutex, RwLock};
 
 pub struct Engine {
+    agent_listener_lock: Mutex<()>,
     pub(crate) agents: Mutex<agents::Agents>,
     alerts: Mutex<alerts::Alerts>,
     pub alert_notifications: broadcast::Sender<AlertEvent>,
@@ -66,6 +67,7 @@ impl Engine {
         let alerts = alerts::Alerts::new(storage.alert_rules().await.map_err(|e| e.to_string())?);
         let (alert_notifications, _) = broadcast::channel(64);
         Ok(Arc::new(Self {
+            agent_listener_lock: Mutex::new(()),
             agents: Mutex::new(agents),
             alerts: Mutex::new(alerts),
             alert_notifications,

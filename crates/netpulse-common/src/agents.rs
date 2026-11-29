@@ -3,6 +3,10 @@ use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, SocketAddr};
 
 pub const AGENT_SAMPLE_LIMIT: i64 = 100_000;
+pub const AGENT_REPORT_MAX_BYTES: usize = 262_144;
+fn default_report_interval() -> u64 {
+    5
+}
 
 fn valid_agent_id(s: &str) -> bool {
     !s.is_empty()
@@ -162,6 +166,8 @@ pub struct AgentInterfaceSummary {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AgentReport {
+    #[serde(default = "default_report_interval")]
+    pub interval_secs: u64,
     pub agent_id: String,
     pub agent_version: String,
     pub timestamp: i64,
@@ -178,6 +184,9 @@ fn clean_opt_text(s: &Option<String>, max_len: usize) -> bool {
 }
 
 pub fn validate_agent_report(report: &AgentReport) -> Result<(), String> {
+    if !(5..=300).contains(&report.interval_secs) {
+        return Err("Invalid agent reporting interval".into());
+    }
     if !valid_agent_id(&report.agent_id)
         || report.agent_version.is_empty()
         || report.agent_version.len() > 48
@@ -240,6 +249,40 @@ pub fn validate_agent_report(report: &AgentReport) -> Result<(), String> {
             || i.upload.is_some_and(|v| !v.is_finite() || v < 0.0)
         {
             return Err("Invalid agent interface entry".into());
+        }
+    }
+    if let Some(status) = &report.containers {
+        if status.state.len() > 32
+            || !clean_opt_text(&status.endpoint, 512)
+            || !clean_opt_text(&status.engine_version, 128)
+            || !clean_opt_text(&status.error, 2048)
+        {
+            return Err("Invalid agent Docker status".into());
+        }
+        let mut ids = std::collections::HashSet::new();
+        for c in &status.containers {
+            if c.id.is_empty()
+                || c.id.len() > 64
+                || !c.id.bytes().all(|b| b.is_ascii_hexdigit())
+                || !ids.insert(&c.id)
+                || c.name.chars().count() > 256
+                || c.image.chars().count() > 256
+                || c.state.len() > 32
+                || c.status.chars().count() > 128
+                || c.ports.len() > 16
+                || c.ports
+                    .iter()
+                    .any(|s| s.len() > 128 || s.chars().any(char::is_control))
+                || c.cpu_percent
+                    .is_some_and(|v| !v.is_finite() || !(0.0..=1_000_000.0).contains(&v))
+                || c.memory_percent
+                    .is_some_and(|v| !v.is_finite() || !(0.0..=100.0).contains(&v))
+                || c.memory_usage
+                    .zip(c.memory_limit)
+                    .is_some_and(|(u, l)| l == 0 || u > l)
+            {
+                return Err("Invalid agent container metrics".into());
+            }
         }
     }
     Ok(())
@@ -328,6 +371,7 @@ mod tests {
         assert!(validate_agent_config_update(&bad_ip).is_err());
 
         let report = AgentReport {
+            interval_secs: 5,
             agent_id: "edge-1".into(),
             agent_version: "0.3.0-dev.3".into(),
             timestamp: 1700000000,

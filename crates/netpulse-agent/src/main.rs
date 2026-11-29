@@ -20,6 +20,7 @@ fn parse_args() -> Result<Option<Config>, String> {
     let mut server = std::env::var("NETPULSE_AGENT_SERVER").ok();
     let mut agent_id = std::env::var("NETPULSE_AGENT_ID").ok();
     let mut token = std::env::var("NETPULSE_AGENT_TOKEN").ok();
+    let mut token_file = std::env::var("NETPULSE_AGENT_TOKEN_FILE").ok();
     let mut interval_secs: u64 = std::env::var("NETPULSE_AGENT_INTERVAL")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -42,7 +43,7 @@ fn parse_args() -> Result<Option<Config>, String> {
                      USAGE:\n  netpulse-agent --server <URL> --id <AGENT_ID> --token <TOKEN> [OPTIONS]\n\n\
                      OPTIONS:\n  --server <URL>       Core server URL (or NETPULSE_AGENT_SERVER)\n  \
                      --id <ID>            Registered agent ID (or NETPULSE_AGENT_ID)\n  \
-                     --token <TOKEN>      Bearer token (or NETPULSE_AGENT_TOKEN)\n  \
+                     --token <TOKEN>      Bearer token (prefer NETPULSE_AGENT_TOKEN_FILE)\n  --token-file <PATH>  Read token from a protected file\n  \
                      --interval <SECS>    Reporting interval 5-300s (default: 5)\n  \
                      --docker             Collect local Docker container stats (or NETPULSE_AGENT_DOCKER=1)\n  \
                      --ca-cert <PATH>     Optional PEM CA certificate for HTTPS servers\n  \
@@ -58,6 +59,9 @@ fn parse_args() -> Result<Option<Config>, String> {
             "--server" => server = Some(args.next().ok_or("Missing value for --server")?),
             "--id" => agent_id = Some(args.next().ok_or("Missing value for --id")?),
             "--token" => token = Some(args.next().ok_or("Missing value for --token")?),
+            "--token-file" => {
+                token_file = Some(args.next().ok_or("Missing value for --token-file")?)
+            }
             "--interval" => {
                 let val = args.next().ok_or("Missing value for --interval")?;
                 interval_secs = val
@@ -78,17 +82,54 @@ fn parse_args() -> Result<Option<Config>, String> {
     let server = server
         .filter(|s| !s.trim().is_empty())
         .ok_or("Missing --server or NETPULSE_AGENT_SERVER")?;
-    if !server.starts_with("http://") && !server.starts_with("https://") {
-        return Err("Server URL must start with http:// or https://".into());
+    let url = reqwest::Url::parse(&server).map_err(|_| "Invalid server URL")?;
+    let loopback = url.host_str().is_some_and(|h| {
+        h == "localhost"
+            || h.trim_matches(['[', ']'])
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback())
+    });
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || (url.scheme() != "https" && !(url.scheme() == "http" && loopback))
+    {
+        return Err("Use HTTPS for remote agents, or HTTP on loopback; URL credentials, query and fragments are not supported".into());
     }
     let agent_id = agent_id
         .filter(|s| !s.trim().is_empty())
         .ok_or("Missing --id or NETPULSE_AGENT_ID")?;
+    if let Some(path) = token_file {
+        if std::fs::metadata(&path)
+            .map_err(|_| "Cannot read agent token file")?
+            .len()
+            > 4096
+        {
+            return Err("Agent token file is too large".into());
+        }
+        token = Some(
+            std::fs::read_to_string(path)
+                .map_err(|_| "Cannot read agent token file")?
+                .trim()
+                .to_string(),
+        );
+    }
     let token = token
         .filter(|s| !s.trim().is_empty())
         .ok_or("Missing --token or NETPULSE_AGENT_TOKEN")?;
+    if token.len() > 256 || token.chars().any(char::is_control) {
+        return Err("Invalid agent token".into());
+    }
     if !(5..=300).contains(&interval_secs) {
         return Err("Interval must be 5–300 seconds".into());
+    }
+    if !agent_id
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        || agent_id.len() > 48
+    {
+        return Err("Invalid agent ID".into());
     }
 
     Ok(Some(Config {
@@ -220,6 +261,7 @@ impl AgentSampler {
 
         let ts = now();
         AgentReport {
+            interval_secs: 5,
             agent_id: agent_id.into(),
             agent_version: VERSION.into(),
             timestamp: ts,
@@ -250,6 +292,9 @@ async fn send_report(
 ) -> Result<(), String> {
     let url = format!("{}/api/agents/ingest", cfg.server);
     let body = serde_json::to_vec(report).map_err(|e| e.to_string())?;
+    if body.len() > AGENT_REPORT_MAX_BYTES {
+        return Err("Agent report exceeds 256 KiB limit".into());
+    }
     let resp = client
         .post(&url)
         .header("Content-Type", "application/json")
@@ -260,8 +305,7 @@ async fn send_report(
         .map_err(|e| format!("Request failed: {e:?}"))?;
     if !resp.status().is_success() {
         let status = resp.status();
-        let text = resp.text().await.unwrap_or_default();
-        return Err(format!("Server returned {status}: {text}"));
+        return Err(format!("Server returned {status}"));
     }
     Ok(())
 }
@@ -279,7 +323,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     };
 
-    let mut builder = reqwest::Client::builder().timeout(Duration::from_secs(10));
+    let mut builder = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy();
     if let Some(ca_path) = &cfg.ca_cert {
         let pem = std::fs::read(ca_path)?;
         let cert = reqwest::Certificate::from_pem(&pem)?;
@@ -294,6 +341,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     if cfg.once {
         let mut report = sampler.collect(&cfg.agent_id);
+        report.interval_secs = cfg.interval_secs;
         if cfg.docker {
             report.containers = Some(netpulse_docker::collect_docker_status(None).await);
         }
@@ -315,11 +363,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     loop {
         let mut report = sampler.collect(&cfg.agent_id);
-        if cfg.docker {
-            report.containers = Some(netpulse_docker::collect_docker_status(None).await);
-        }
-        if let Err(err) = send_report(&client, &cfg, &report).await {
-            tracing::warn!(%err, "Failed to deliver agent report");
+        report.interval_secs = cfg.interval_secs;
+        tokio::select! {
+            _=async {
+                if cfg.docker {report.containers=Some(netpulse_docker::collect_docker_status(None).await);}
+                if let Err(err)=send_report(&client,&cfg,&report).await {tracing::warn!(%err,"Failed to deliver agent report");}
+            }=>{},
+            _=&mut shutdown=>break,
         }
         tokio::select! {
             _ = tokio::time::sleep(Duration::from_secs(cfg.interval_secs)) => {},

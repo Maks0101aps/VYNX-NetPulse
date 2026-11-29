@@ -18,6 +18,7 @@ use tokio::sync::{watch, Mutex};
 
 #[derive(Clone, Default)]
 struct AgentRuntime {
+    interval_secs: u64,
     last_seen: Option<i64>,
     agent_timestamp: Option<i64>,
     agent_version: Option<String>,
@@ -157,8 +158,14 @@ async fn stop_listener(agents: &Mutex<Agents>) {
     if let Some(tx) = tx {
         let _ = tx.send(true);
     }
-    if let Some(task) = task {
-        let _ = task.await;
+    if let Some(mut task) = task {
+        if tokio::time::timeout(std::time::Duration::from_secs(3), &mut task)
+            .await
+            .is_err()
+        {
+            task.abort();
+            let _ = task.await;
+        }
     }
 }
 
@@ -169,6 +176,12 @@ async fn apply_listener(engine: &Arc<Engine>, config: &AgentReceiverConfig) {
         guard.receiver_state = "disabled".into();
         guard.receiver_bind = None;
         guard.receiver_error = None;
+        return;
+    }
+    if !config.bind.ip().is_loopback() {
+        let mut guard = engine.agents.lock().await;
+        guard.receiver_state = "error".into();
+        guard.receiver_error=Some("Dedicated HTTP ingest is loopback-only; use the server HTTPS endpoint for remote agents".into());
         return;
     }
 
@@ -187,7 +200,7 @@ async fn apply_listener(engine: &Arc<Engine>, config: &AgentReceiverConfig) {
     let (stop_tx, mut stop_rx) = watch::channel(false);
     let app = Router::new()
         .route("/api/agents/ingest", post(ingest_http))
-        .layer(DefaultBodyLimit::max(65536))
+        .layer(DefaultBodyLimit::max(AGENT_REPORT_MAX_BYTES))
         .with_state(engine.clone());
 
     let engine_ref = engine.clone();
@@ -216,11 +229,13 @@ async fn apply_listener(engine: &Arc<Engine>, config: &AgentReceiverConfig) {
 
 impl Engine {
     pub(crate) async fn start_agents(self: &Arc<Self>) {
+        let _listener = self.agent_listener_lock.lock().await;
         let config = self.agents.lock().await.config.clone();
         apply_listener(self, &config).await;
     }
 
     pub(crate) async fn stop_agents(&self) {
+        let _listener = self.agent_listener_lock.lock().await;
         stop_listener(&self.agents).await;
     }
 
@@ -241,7 +256,9 @@ impl Engine {
                 let state = if !cfg.enabled {
                     "disabled".into()
                 } else if let Some(seen) = rt.last_seen {
-                    if current_time.saturating_sub(seen) <= 20 {
+                    if current_time.saturating_sub(seen)
+                        <= (rt.interval_secs.max(5) * 3 + 10) as i64
+                    {
                         "online".into()
                     } else {
                         "stale".into()
@@ -278,6 +295,12 @@ impl Engine {
         update: AgentConfigUpdate,
     ) -> Result<AgentReceiverPublicConfig, String> {
         validate_agent_config_update(&update)?;
+        if update.enabled && !update.bind.ip().is_loopback() {
+            return Err(
+                "Dedicated HTTP ingest is loopback-only; use server HTTPS for remote agents".into(),
+            );
+        }
+        let _listener = self.agent_listener_lock.lock().await;
         let _write = self.write_lock.lock().await;
 
         let (next_config, listener_changed) = {
@@ -318,6 +341,7 @@ impl Engine {
         }
 
         if listener_changed {
+            drop(_write);
             apply_listener(self, &next_config).await;
         }
 
@@ -372,6 +396,8 @@ impl Engine {
         peer_ip: Option<IpAddr>,
         mut report: AgentReport,
     ) -> Result<(), AgentIngestError> {
+        // Serialize authentication, persistence and publication with token/config changes and clearing.
+        let _write = self.write_lock.lock().await;
         if let Err(e) = validate_agent_report(&report) {
             self.agents.lock().await.rejected_reports += 1;
             return Err(AgentIngestError::BadRequest(e));
@@ -405,8 +431,10 @@ impl Engine {
                         guard.rejected_reports += 1;
                         return Err(AgentIngestError::Forbidden("Agent is disabled".into()));
                     }
-                    if let (Some(allowed), Some(peer)) = (agent.allowed_ip, peer_ip) {
-                        if allowed.to_canonical() != peer.to_canonical() {
+                    if let Some(allowed) = agent.allowed_ip {
+                        if !peer_ip
+                            .is_some_and(|peer| allowed.to_canonical() == peer.to_canonical())
+                        {
                             guard.rejected_reports += 1;
                             return Err(AgentIngestError::Forbidden(
                                 "Sender IP is not allowlisted for this agent".into(),
@@ -422,25 +450,23 @@ impl Engine {
         let received_at = now();
         report.host.timestamp = received_at;
 
-        let epoch = self.host_epoch.load(std::sync::atomic::Ordering::Acquire);
         let persist_err = {
-            let _write = self.write_lock.lock().await;
-            if epoch == self.host_epoch.load(std::sync::atomic::Ordering::Acquire) {
-                self.storage
-                    .agent_sample(&report.agent_id, &report.host)
-                    .await
-                    .err()
-                    .map(|e| format!("Agent history: {e}"))
-            } else {
-                None
-            }
+            self.storage
+                .agent_sample(&report.agent_id, &report.host)
+                .await
+                .err()
+                .map(|e| format!("Agent history: {e}"))
         };
         if let Some(err) = &persist_err {
             tracing::warn!(%err, agent = %report.agent_id, "agent history write failed");
+            return Err(AgentIngestError::Storage(
+                "Agent history could not be stored; retry later".into(),
+            ));
         }
 
         let mut guard = self.agents.lock().await;
         let rt = guard.runtime.entry(report.agent_id.clone()).or_default();
+        rt.interval_secs = report.interval_secs;
         rt.last_seen = Some(received_at);
         rt.agent_timestamp = Some(report.timestamp);
         rt.agent_version = Some(report.agent_version);
@@ -461,6 +487,7 @@ mod tests {
 
     fn sample_report(id: &str) -> AgentReport {
         AgentReport {
+            interval_secs: 5,
             agent_id: id.into(),
             agent_version: "0.3.0-dev.3".into(),
             timestamp: now(),
@@ -533,6 +560,12 @@ mod tests {
             )
             .await;
         assert!(matches!(wrong_ip, Err(AgentIngestError::Forbidden(_))));
+        assert!(matches!(
+            engine
+                .ingest_agent_report(&issued.token, None, sample_report("node-a"))
+                .await,
+            Err(AgentIngestError::Forbidden(_))
+        ));
 
         // Valid token + IP accepted.
         engine
@@ -545,7 +578,7 @@ mod tests {
             .unwrap();
 
         let status = engine.agent_status().await;
-        assert_eq!(status.rejected_reports, 2);
+        assert_eq!(status.rejected_reports, 3);
         assert_eq!(status.agents[0].state, "online");
         assert_eq!(status.agents[0].reports_received, 1);
 

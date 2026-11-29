@@ -537,4 +537,6 @@ export const uk: Record<string, string> = {
   Current: "Поточний",
   "Revoke session": "Завершити сеанс",
   "Remote TLS server command": "Команда запуску сервера з TLS",
+  "The dedicated HTTP listener is loopback-only. Remote agents use the server HTTPS endpoint /api/agents/ingest or an SSH tunnel.":
+    "Окремий HTTP-приймач доступний лише через loopback. Віддалені агенти використовують HTTPS-сервера /api/agents/ingest або SSH-тунель.",
 };

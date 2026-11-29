@@ -19,7 +19,14 @@
     type AgentTokenIssued,
     type HostHistoryPoint,
   } from "@netpulse/api-client";
-  import { bytes, rate, time, statusName, download, csvCell } from "./telemetry/format";
+  import {
+    bytes,
+    rate,
+    time,
+    statusName,
+    download,
+    csvCell,
+  } from "./telemetry/format";
   import { uk } from "./i18n";
 
   let {
@@ -164,7 +171,13 @@
   function exportHistoryCsv() {
     if (!selectedId || !history.length) return;
     const rows = [
-      ["timestamp", "agent_id", "cpu_percent", "memory_percent", "swap_percent"],
+      [
+        "timestamp",
+        "agent_id",
+        "cpu_percent",
+        "memory_percent",
+        "swap_percent",
+      ],
       ...history.map((s) => [
         new Date(s.timestamp * 1000).toISOString(),
         selectedId,
@@ -217,8 +230,15 @@
   <section class="panel token-banner" role="status">
     <div class="panel-header">
       <div>
-        <h2>{t("One-time agent token")} · <span class="mono">{issuedToken.agent_id}</span></h2>
-        <p>{t("Copy this token now. Only its SHA-256 hash is stored in SQLite; it cannot be shown again.")}</p>
+        <h2>
+          {t("One-time agent token")} ·
+          <span class="mono">{issuedToken.agent_id}</span>
+        </h2>
+        <p>
+          {t(
+            "Copy this token now. Only its SHA-256 hash is stored in SQLite; it cannot be shown again.",
+          )}
+        </p>
       </div>
       <button
         class="button"
@@ -230,7 +250,8 @@
     <div class="token-body">
       <code class="mono token-value">{issuedToken.token}</code>
       <code class="mono token-cmd">
-        netpulse-agent --server http://127.0.0.1:8750 --id {issuedToken.agent_id} --token {issuedToken.token}
+        netpulse-agent --server http://127.0.0.1:8750 --id {issuedToken.agent_id}
+        --token {issuedToken.token}
       </code>
     </div>
   </section>
@@ -239,7 +260,9 @@
 <div class="agents-toolbar">
   <span class="badge">{t("Remote agents")}</span>
   <span class="small-text">
-    {t("Token-authenticated push telemetry from lightweight netpulse-agent nodes.")}
+    {t(
+      "Token-authenticated push telemetry from lightweight netpulse-agent nodes.",
+    )}
   </span>
   <div class="agent-actions">
     <button
@@ -268,12 +291,13 @@
     <div class="panel-header">
       <div>
         <h2>{t("Dedicated agent ingest listener")}</h2>
-        <p>{t("Optional listener for Desktop or dedicated LAN agent traffic. netpulse-server also accepts /api/agents/ingest on its main port.")}</p>
+        <p>
+          {t(
+            "The dedicated HTTP listener is loopback-only. Remote agents use the server HTTPS endpoint /api/agents/ingest or an SSH tunnel.",
+          )}
+        </p>
       </div>
-      <span
-        class="badge"
-        class:ok={status?.receiver_state === "listening"}
-      >
+      <span class="badge" class:ok={status?.receiver_state === "listening"}>
         {t(statusName(status?.receiver_state ?? "disabled"))}
       </span>
     </div>
@@ -292,8 +316,14 @@
         />
       </label>
       <div class="receiver-meta small-text">
-        <span>{t("Active socket")}: <strong class="mono">{status?.receiver_bind ?? "—"}</strong></span>
-        <span>{t("Rejected reports")}: <strong>{status?.rejected_reports ?? 0}</strong></span>
+        <span>
+          {t("Active socket")}:
+          <strong class="mono">{status?.receiver_bind ?? "—"}</strong>
+        </span>
+        <span>
+          {t("Rejected reports")}:
+          <strong>{status?.rejected_reports ?? 0}</strong>
+        </span>
       </div>
     </div>
     {#if status?.receiver_error}
@@ -305,7 +335,11 @@
     <section class="panel empty-state">
       <Server size={28} />
       <h2>{t("No remote agents")}</h2>
-      <p>{t("Add an agent, save the configuration, issue a bearer token, and run netpulse-agent on the remote host.")}</p>
+      <p>
+        {t(
+          "Add an agent, save the configuration, issue a bearer token, and run netpulse-agent on the remote host.",
+        )}
+      </p>
     </section>
   {/if}
 
@@ -316,10 +350,7 @@
       <div class="panel-header">
         <div>
           <strong>{agent.name || agent.id}</strong>
-          <span
-            class="badge"
-            class:ok={live?.state === "online"}
-          >
+          <span class="badge" class:ok={live?.state === "online"}>
             {t(
               {
                 disabled: "Disabled",
@@ -435,7 +466,9 @@
           </button>
         {/if}
         {#if !isSaved(agent.id)}
-          <span class="small-text">{t("Save configuration before issuing a token.")}</span>
+          <span class="small-text">
+            {t("Save configuration before issuing a token.")}
+          </span>
         {/if}
       </div>
 
@@ -451,7 +484,11 @@
           </div>
           <div>
             <span>{t("Memory pressure")}</span>
-            <strong>{percent(capacity(live.host.memory_total, live.host.memory_available))}</strong>
+            <strong>
+              {percent(
+                capacity(live.host.memory_total, live.host.memory_available),
+              )}
+            </strong>
           </div>
           <div>
             <span>{t("Last received")}</span>
@@ -472,7 +509,8 @@
         <div>
           <h2>{t("Agent resource history")} · {selectedNode.agent.name}</h2>
           <p class="mono">
-            {selectedNode.host.os ?? t("Unavailable")} · {selectedNode.peer_ip ?? "—"} · v{selectedNode.agent_version ?? "?"}
+            {selectedNode.host.os ?? t("Unavailable")} · {selectedNode.peer_ip ??
+              "—"} · v{selectedNode.agent_version ?? "?"}
           </p>
         </div>
         <div class="agent-actions">
@@ -529,7 +567,11 @@
               {#each selectedNode.interfaces as item}
                 <tr>
                   <td class="mono">{item.name}</td>
-                  <td><span class="badge" class:ok={item.status === "online"}>{t(item.status)}</span></td>
+                  <td>
+                    <span class="badge" class:ok={item.status === "online"}>
+                      {t(item.status)}
+                    </span>
+                  </td>
                   <td class="mono green">{rate(item.download)}</td>
                   <td class="mono blue">{rate(item.upload)}</td>
                   <td class="mono">{bytes(item.received)}</td>
@@ -557,8 +599,16 @@
                 <tr>
                   <td class="mono">{c.name}</td>
                   <td class="mono small-text">{c.image}</td>
-                  <td><span class="badge" class:ok={c.state === "running"}>{c.state}</span></td>
-                  <td class="mono">{c.cpu_percent == null ? "—" : `${c.cpu_percent.toFixed(1)}%`}</td>
+                  <td>
+                    <span class="badge" class:ok={c.state === "running"}>
+                      {c.state}
+                    </span>
+                  </td>
+                  <td class="mono">
+                    {c.cpu_percent == null
+                      ? "—"
+                      : `${c.cpu_percent.toFixed(1)}%`}
+                  </td>
                   <td class="mono">{bytes(c.memory_usage)}</td>
                 </tr>
               {/each}
