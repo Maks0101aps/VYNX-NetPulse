@@ -1,6 +1,6 @@
 // Drives the actual Tauri executable through the platform WebDriver, never a mock IPC backend.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -220,6 +220,42 @@ try {
       process.platform,
   );
 } catch (error) {
+  if (windows) {
+    const diagnostics = spawnSync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `
+      Get-Process netpulse-desktop,msedgewebview2 -ErrorAction SilentlyContinue | Select-Object Id,ProcessName,MainWindowTitle,Responding | ConvertTo-Json
+      Get-CimInstance Win32_Process | Where-Object {$_.Name -match '^(netpulse-desktop|msedgewebview2)\\.exe$'} | Select-Object Name,CommandLine | ConvertTo-Json
+      Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+      $bounds=[System.Windows.Forms.SystemInformation]::VirtualScreen
+      $bitmap=New-Object System.Drawing.Bitmap($bounds.Width,$bounds.Height)
+      $graphics=[System.Drawing.Graphics]::FromImage($bitmap)
+      $graphics.CopyFromScreen($bounds.Location,[System.Drawing.Point]::Empty,$bounds.Size)
+      $bitmap.Save($env:NETPULSE_DIAGNOSTIC_SCREEN)
+      $graphics.Dispose(); $bitmap.Dispose()
+    `,
+      ],
+      {
+        env: {
+          ...process.env,
+          NETPULSE_DIAGNOSTIC_SCREEN: join(
+            output,
+            "windows-screen-failure.png",
+          ),
+        },
+        encoding: "utf8",
+        timeout: 15000,
+      },
+    );
+    await writeFile(
+      join(output, "windows-processes.txt"),
+      (diagnostics.stdout ?? "") + "\n" + (diagnostics.stderr ?? ""),
+    );
+  }
   await writeFile(
     join(output, `${process.platform}-failure.txt`),
     String(error) + "\n" + logs,

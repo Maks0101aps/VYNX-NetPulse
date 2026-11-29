@@ -253,12 +253,22 @@ async fn netpulse_request(
     }
 }
 fn main() {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "netpulse=info".into()),
+        )
+        .with_writer(std::io::stderr)
+        .init();
+    tracing::info!("Starting NetPulse Desktop");
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
+            tracing::info!("Opening embedded core storage");
             let path = app.path().app_local_data_dir()?.join("netpulse.db");
             let engine = tauri::async_runtime::block_on(Engine::open(&path))
                 .map_err(std::io::Error::other)?;
+            tracing::info!("Embedded core ready");
             let monitor = engine.clone();
             tauri::async_runtime::spawn(async move {
                 monitor.start().await.ok();
@@ -342,6 +352,7 @@ fn main() {
                 }
             });
             app.manage(engine);
+            tracing::info!("Creating desktop tray");
             let show = MenuItem::with_id(app, "show", "Show NetPulse", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &quit])?;
@@ -361,6 +372,7 @@ fn main() {
                     _ => {}
                 })
                 .build(app)?;
+            tracing::info!("Desktop setup complete");
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![netpulse_request])
