@@ -1,14 +1,14 @@
 name: Check
 on:
   push:
-    branches: ['**']
+    branches: ["**"]
   pull_request:
   workflow_call:
     inputs:
       ref:
         type: string
         required: false
-        default: ''
+        default: ""
   workflow_dispatch:
 permissions:
   contents: read
@@ -94,7 +94,7 @@ jobs:
         if: runner.os == 'Linux'
         env:
           GDK_BACKEND: x11
-          LIBGL_ALWAYS_SOFTWARE: '1'
+          LIBGL_ALWAYS_SOFTWARE: "1"
         run: xvfb-run -a node scripts/desktop-smoke.mjs
       - name: Run actual Windows desktop
         if: runner.os == 'Windows'
