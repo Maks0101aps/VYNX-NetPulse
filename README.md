@@ -2,7 +2,7 @@
 
 **Your network. Full visibility.**
 
-All-in-One Network Intelligence Platform by **VYNX Technology**. A local-first Rust application with a shared Svelte interface for Linux, Windows and the browser. It has no account requirement, advertising, subscription or vendor usage tracking. The latest completed version is **0.2.0 — Traffic Intelligence**; current development is **0.3.0-dev.5**, with local host monitoring, threshold alerts, lightweight remote agents, Docker containers and authenticated TLS remote access.
+All-in-One Network Intelligence Platform by **VYNX Technology**. A local-first Rust application with a shared Svelte interface for Linux, Windows and the browser. It has no account requirement, advertising, subscription or vendor usage tracking. Version **0.3.0 — Infrastructure** includes local host monitoring, threshold alerts, remote agents, Docker containers and authenticated TLS remote access.
 
 NetPulse measures the host on which its core runs. Monitor only infrastructure you own or are authorized to administer.
 
@@ -31,9 +31,9 @@ NetPulse measures the host on which its core runs. Monitor only infrastructure y
 
 Security and advanced Alerts remain future work. There are no production mock metrics. Missing information is shown as unavailable rather than estimated.
 
-## Host infrastructure (0.3 development)
+## Host infrastructure
 
-Open **Infrastructure** to monitor the computer running the core. A Web browser observes its server host; Desktop observes its own embedded-core host. This initial block does not connect remote agents or expose remote administration.
+Open **Infrastructure** to monitor the computer running the core. A Web browser observes its server host; Desktop observes its own embedded-core host. The Core host tab monitors this computer; the Remote agents tab handles registered remote hosts.
 
 CPU and memory refresh approximately every five seconds in an independent blocking worker. The first CPU reading is unavailable until a second reading establishes a delta. CPU is normalized to 0–100% across logical CPUs. Memory pressure is `(total − OS-available) / total`, not a sum of process allocations. Zero configured swap is shown explicitly, with no invented percentage. Uptime belongs to the OS, independently of NetPulse's monitoring session.
 
@@ -43,9 +43,9 @@ CPU, memory and swap percentages persist at the collection cadence. Queries retu
 
 The page polls only while mounted and visible, marks measurements older than 20 seconds as stale, and retains the last values on a request failure. CSV exports the displayed averaged percentage history; JSON includes the current host status and that history. REST `GET /api/infrastructure/host` and `GET /api/infrastructure/history?seconds=3600` share the same engine/storage with the Desktop `host_status` and `host_history` actions.
 
-Opening an existing 0.1/0.2 or earlier 0.3-development database upgrades it to schema 4, preserving settings and network history. Back up the database with the previous application stopped; the older version cannot open schema 4. The `v0.2.0` Git tag remains the completed Traffic Intelligence release; no completed 0.3 release is claimed.
+Opening an existing database upgrades it additively to schema 7, preserving settings, inventory and existing history. Back up SQLite with the previous application stopped before upgrading; older versions cannot open schema 7. The release adds no external database requirement.
 
-## Local alert rules (0.3 development)
+## Local alert rules
 
 Open **Alerts**, add a named rule, select CPU, memory, swap or disk capacity, set trigger/recovery percentages and duration, then enable and save. Monitoring always uses the saved configuration; new rules are disabled by default. Up to 32 rules are supported, with a trigger of 1–100%, a lower recovery threshold of 0% or more, and a duration of 5–3,600 seconds. Disk rules match one exact OS mount point; unavailable/removed mounts and unconfigured swap are unknown.
 
@@ -59,6 +59,61 @@ Desktop receives new committed transitions through a bounded internal channel an
 
 REST `GET /api/alerts`, `PUT /api/alerts/rules` (an array of complete rule objects), and `GET /api/alerts/history?limit=50&before_id=123` share the Desktop `alert_status`, `save_alert_rules` and `alert_history` actions. Rules currently apply to the local core host; network-device availability, flow thresholds and remote-agent alerting remain future work. `scripts/alerts-smoke.mjs` uses an isolated database and real OS memory readings to verify duration, deduplication, cancellation, pagination, restart and clearing. It does not create artificial load or deliver external notifications.
 
+## Remote agents and multiple networks
+
+Each registered agent represents one host on an authorized network; up to 64 agents can report to one core. Give hosts descriptive names that identify their site/network. The agent reports its own interfaces and host resources, not all devices on its subnet. It does not accept remote commands or scan networks. Grouped site topology is future work.
+
+1. In **Infrastructure → Remote agents**, add a stable agent ID and name, optionally restrict its source IP, enable it, and save. IP allowlists use the actual TCP peer; forwarding headers are not trusted. Through a reverse proxy the peer is the proxy address, so enforce original client restrictions at that proxy as well.
+2. Generate a token. Copy it once to a protected file on the agent host. SQLite stores only its SHA-256 hash; rotation invalidates the previous token. Do not put production tokens in shell history or source control.
+3. Run the binary on that host, for example:
+
+```sh
+NETPULSE_AGENT_SERVER=https://netpulse.example.com:8750 \
+NETPULSE_AGENT_ID=edge-1 \
+netpulse-agent --token-file /etc/vynx-netpulse/agent.token --interval 15
+```
+
+Use `--ca-cert /path/to/ca.pem` for a private CA. HTTPS validates the server certificate and hostname; there is no insecure certificate bypass. Remote HTTP, embedded URL credentials, redirects and implicit HTTP proxies are rejected/disabled. HTTP is supported for loopback, including an SSH tunnel. `--once` takes one report and exits; `--docker` optionally includes local container observations. `--help` lists environment equivalents, including `NETPULSE_AGENT_TOKEN_FILE`, `NETPULSE_AGENT_CA_CERT` and `NETPULSE_AGENT_DOCKER`.
+
+4. Confirm **Online**, host metrics, interfaces and history in the dashboard. The stale timeout follows the reported interval (`3 × interval + 10 seconds`); supported intervals are 5–300 seconds. Receipt time controls server history; the agent's own timestamp is displayed separately. Restarts clear live status until a new report arrives, while history persists.
+
+The optional dedicated **HTTP** ingest listener is disabled by default and loopback-only. Use the main server's HTTPS `/api/agents/ingest` endpoint for remote hosts, or tunnel to the dedicated port. Existing development configurations that requested a LAN HTTP listener show a runtime error rather than exposing tokens. Agent requests are bounded to 256 KiB, 128 interfaces, 128 mounts and 128 container summaries. Agent host history has a global 100,000-row cap plus time retention. Authentication, revocation, persistence and publication serialize so an in-flight report cannot repopulate removed agents or bypass a completed token revocation.
+
+## Docker monitoring
+
+In **Infrastructure → Docker**, enable monitoring and save. The default endpoint uses `DOCKER_HOST`, a local Docker socket (including rootless `$XDG_RUNTIME_DIR/docker.sock`) or the Windows Docker named pipe. An explicit endpoint can override it. Only local sockets/pipes or literal loopback TCP/`localhost` endpoints are accepted; remote named pipes are rejected. OS permissions still apply. Access to a Docker socket grants powerful daemon privileges even though NetPulse itself only sends bounded GET requests; do not add broad socket permissions merely to hide a permission error.
+
+The collector reads version, inventory and nonstreaming stats. It never reads container environments/logs/files or starts/stops/executes containers. Inventory is capped at 128 containers and stats at the first 64 running containers, with six concurrent requests, five-second per-request timeouts and a four-MiB response cap. Configuration changes and shutdown cancel polling, and superseded polls cannot publish stale configuration results. Unavailable stats remain unavailable. Empty inventory is a valid result.
+
+CPU follows the Docker convention: 100% is one logical CPU, so multi-core containers can exceed 100%; history charts expand accordingly. Memory subtracts cgroup v2 `inactive_file` or v1 `total_inactive_file`/cache where available. RX/TX and block I/O are cumulative counters, not rates. Host-network or unsupported cgroups may omit metrics. Host/container namespaces and mounts are OS-dependent.
+
+Container history retains up to 100,000 rows globally and returns at most 601 averaged points. Stable full container IDs prevent collisions between similarly prefixed IDs. Development builds previously keyed Docker history by a 12-character prefix; those rows remain in SQLite and can be queried with that prefix through the API, while new full-ID views start new histories. Remote-agent container summaries are live metadata; their container history is not persisted separately in this release. Host/agent/container/alert histories all participate in retention and **Clear history**, preserving public configuration and credentials.
+
+## Authenticated remote server
+
+The default local mode needs no account. For remote access, configure a strong administrator password locally under **Settings → Remote access & authentication**, or bootstrap it through `NETPULSE_ADMIN_PASSWORD` and optional `NETPULSE_ADMIN_USER` in a protected service environment. Remove the bootstrap password from the environment after initial setup. New password hashes use PBKDF2-HMAC-SHA256 with a random salt and 600,000 iterations; development hashes remain verifiable. Login attempts are limited per TCP peer, with four concurrent password-verification workers. A proxy must also apply its own client-level login limits.
+
+For built-in HTTPS, set both certificate and key paths:
+
+```sh
+NETPULSE_BIND=0.0.0.0:8750 \
+NETPULSE_TLS_CERT=/path/to/fullchain.pem \
+NETPULSE_TLS_KEY=/path/to/private-key.pem \
+netpulse-server
+```
+
+Non-loopback binding refuses startup without enabled authentication and TLS. For an existing trusted TLS reverse proxy, explicitly set `NETPULSE_ALLOW_INSECURE_PROXY=1` and keep the backend bound to loopback or isolated by firewall. This flag marks the deployment as remote even on loopback: authentication cannot be disabled, cookies are Secure, and the browser must connect through HTTPS. Forwarded headers do not enable proxy trust automatically. Configure the proxy for WebSocket upgrades; it must protect both HTTP and agent ingest traffic. Allowed origins are exact trusted HTTP(S) origins, not a CORS or host-header bypass for default local mode.
+
+Sessions use random tokens, server-side expiry and HttpOnly/SameSite=Strict cookies, plus Secure over HTTPS/proxy mode. Logout, session expiry/revocation and API-token revocation close active WebSockets after periodic two-second authorization checks, independently of host sampling interval (slow-client sends have a five-second timeout). Enabling auth also closes previously anonymous streams. Password/username changes atomically revoke other sessions and all personal API tokens, retaining the current browser session where possible; disabling authentication revokes credentials so they cannot return after re-enabling. API tokens are shown once, stored hashed, capped at 16 and can expire or be revoked. They are administrative credentials; use separate least-privilege agent tokens for ingest. Sensitive responses are sent with `Cache-Control: no-store`.
+
+The single-administrator model is the access-control boundary for 0.3. Multi-user accounts, per-site roles, remote shell access, container management and external notification delivery are not implemented.
+
+## Linux service examples
+
+[`deploy/systemd/netpulse-server.service`](deploy/systemd/netpulse-server.service) and [`deploy/systemd/netpulse-agent.service`](deploy/systemd/netpulse-agent.service) are optional installation templates, not automatically installed or started. Build release binaries and copy them into `/opt/vynx-netpulse/bin`; put Web assets in `/opt/vynx-netpulse/web`. The server uses a dynamic unprivileged user and `/var/lib/vynx-netpulse` for state. Configure public settings in `/etc/vynx-netpulse/server.env` with root-only permissions when it contains a bootstrap password. The default listener remains loopback.
+
+For the agent template, create `/etc/vynx-netpulse/agent.env` containing `NETPULSE_AGENT_SERVER`, `NETPULSE_AGENT_ID` and optional `NETPULSE_AGENT_INTERVAL`; put only the issued token in `/etc/vynx-netpulse/agent.token` (root-owned mode 0600). systemd `LoadCredential` provides a private readable copy to the dynamic service user. These templates do not grant Docker group membership or root permissions. For native TLS under systemd, provide readable certificate/key credentials through an override or a dedicated service account; never make the private key world-readable. On Windows, run the same agent binary with the environment variables/token file from a dedicated user or a user-created scheduled task.
+
 ## Connect telemetry sources
 
 Open **Telemetry sources**. The UDP collector and all SNMP polling are **disabled by default**. Nothing is scanned or automatically contacted to discover equipment.
@@ -71,7 +126,7 @@ Open **Telemetry sources**. The UDP collector and all SNMP polling are **disable
 4. Configure the authorized device to send NetFlow v5/v9, IPFIX or sFlow v5 to that collector address and port. Configure the host firewall to permit that UDP traffic only from the intended management network. Exporter configuration depends on the device and firmware.
 5. Open **Flows**. Choose an exporter, endpoint IP, protocol, port and period. Click a path endpoint to filter it. Device details also link to the exported observations for that IP.
 
-The HTTP dashboard remains loopback-only. Enabling a LAN **UDP** listener does not expose the Web server. Desktop uses its embedded core and can receive exports without starting a separate server.
+The HTTP dashboard defaults to loopback; remote binding requires authentication and a protected transport. Enabling a LAN **UDP** listener does not expose the Web server. Desktop uses its embedded core and can receive exports without starting a separate server.
 
 UDP exporters are not authenticated or encrypted by this release. The sender allowlist is an IP filter, not proof of identity; use a trusted management network. Exporting the same traffic from several devices can produce overlapping observations. NetPulse does not claim that summing them yields unique whole-network consumption.
 
@@ -110,7 +165,7 @@ SNMP measures the selected equipment interfaces; it does not attribute router-in
 
 ### Existing installations and storage bounds
 
-Stop the previous version and back up its SQLite database before upgrading. Schema 2 introduced telemetry tables in 0.2; current development upgrades to schema 4 for host resource history and alerts, preserving existing preferences, custom device names and network history. Newer unknown schemas are rejected. Migration regression tests verify preservation of existing settings and samples.
+Stop the previous version and back up its SQLite database before upgrading. Schema 2 introduced telemetry tables in 0.2; 0.3 upgrades to schema 7 for infrastructure, agents, Docker and authentication, preserving existing preferences, custom device names and network history. Newer unknown schemas are rejected. Migration regression tests verify preservation of existing settings and samples.
 
 The shared retention setting applies to telemetry, with additional hard limits of **200,000 flow records** and **200,000 router-interface samples**. High-volume collection can evict old rows before the requested retention duration. The Flows page shows retained counts and the oldest retained observation, and flags the row limit. Comparisons describe available observations, not guaranteed exporter/network coverage. Clear history removes flow/router measurements together with host traffic, diagnostics and events while preserving public source configuration and device names; pending pre-clear telemetry batches are discarded.
 
@@ -181,7 +236,7 @@ To build a standalone server:
 
 ```sh
 pnpm build
-cargo build --release -p netpulse-server
+cargo build --release -p netpulse-server -p netpulse-agent
 ```
 
 Distribute the server binary together with `apps/web/dist`, or set `NETPULSE_WEB_DIR` to the frontend asset directory.
@@ -190,7 +245,7 @@ Distribute the server binary together with `apps/web/dist`, or set `NETPULSE_WEB
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `NETPULSE_BIND` | `127.0.0.1:8750` | Loopback listen address; non-loopback addresses are rejected |
+| `NETPULSE_BIND` | `127.0.0.1:8750` | Default loopback listen address; remote mode requires authentication and TLS/proxy |
 | `NETPULSE_DB` | `data/netpulse.db` | SQLite file; parent directories are created |
 | `NETPULSE_WEB_DIR` | `apps/web/dist` | Compiled frontend assets |
 | `RUST_LOG` | `netpulse=info` | Tracing filter |
@@ -255,7 +310,9 @@ GitHub Actions runs core tests and Web checks on Linux and Windows, plus native 
 apps/web/                   Svelte 5 + TypeScript + Vite + Tailwind application
 apps/desktop/src-tauri/      Tauri 2 embedded-core host, tray and notifications
 crates/netpulse-common/     Shared Rust models and validation
-crates/netpulse-core/       Metrics, OS adapters, inventory and diagnostics
+crates/netpulse-core/       Metrics, inventory, authentication, agents and alerts
+crates/netpulse-agent/      Standalone bounded push collector
+crates/netpulse-docker/     Read-only local Docker Engine client
 crates/netpulse-storage/    SQLx + SQLite persistence and retention
 crates/netpulse-telemetry/  Flow decoders, bounded collector and SNMPv3 workers
 crates/netpulse-server/     Tokio + Axum REST, WebSocket and static server
@@ -264,7 +321,7 @@ packages/ui/                Lazy uPlot charts and Cytoscape topology
 scripts/smoke.mjs           Real-backend integration check
 ```
 
-The core has no UI dependency. Desktop and server share the same Rust engine and SQLite implementation. The frontend chooses its transport at runtime; pages and business logic are not duplicated. PostgreSQL, remote agents, payload inspection and authenticated remote HTTP administration are outside this release. Equipment-specific configuration still needs validation on the chosen hardware; protocol interoperability tests do not certify every vendor or firmware.
+The core has no UI dependency. Desktop and server share the same Rust engine and SQLite implementation. The frontend chooses its transport at runtime; pages and business logic are not duplicated. PostgreSQL, payload inspection, multi-user roles and remote shell/container control are outside this release. Remote agents only send bounded monitoring data. The server has one administrator identity; authenticated sessions and personal API tokens have administrative API access. Agent tokens only authorize reports for their registered agent, not dashboard administration. Equipment-specific configuration still needs validation on the chosen hardware; protocol interoperability tests do not certify every vendor or firmware.
 
 ## Roadmap
 
@@ -272,7 +329,7 @@ The core has no UI dependency. Desktop and server share the same Rust engine and
 | --- | --- |
 | 0.1 | Network Foundation: local metrics, inventory, diagnostics and history |
 | 0.2 | Traffic Intelligence: SNMPv3, NetFlow/IPFIX/sFlow, endpoint analytics and flow visualization (implemented) |
-| 0.3 | Infrastructure: lightweight agent, servers, containers, alerts and authenticated remote access |
+| 0.3 | Infrastructure: agents, host/container monitoring, local alerts and authenticated remote access (implemented) |
 | 0.4 | Advanced analytics: topology, Wi-Fi heatmaps, historical comparisons and reports |
 | 0.5 | Intelligence: anomalies, correlation and optional local AI |
 | 1.0 | Stable APIs, plugins, multi-site monitoring, signed updates and measured performance |

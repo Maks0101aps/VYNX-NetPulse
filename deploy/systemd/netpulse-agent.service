@@ -1,0 +1,21 @@
+[Unit]
+Description=VYNX NetPulse metrics agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+EnvironmentFile=/etc/vynx-netpulse/agent.env
+LoadCredential=agent-token:/etc/vynx-netpulse/agent.token
+ExecStart=/opt/vynx-netpulse/bin/netpulse-agent --token-file %d/agent-token
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

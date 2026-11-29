@@ -1,0 +1,24 @@
+[Unit]
+Description=VYNX NetPulse monitoring server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=vynx-netpulse
+WorkingDirectory=/var/lib/vynx-netpulse
+Environment=NETPULSE_DB=/var/lib/vynx-netpulse/netpulse.db
+Environment=NETPULSE_WEB_DIR=/opt/vynx-netpulse/web
+EnvironmentFile=-/etc/vynx-netpulse/server.env
+ExecStart=/opt/vynx-netpulse/bin/netpulse-server
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
