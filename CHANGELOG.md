@@ -24,6 +24,7 @@ Changes follow Semantic Versioning and Conventional Commits.
 - Docker polling cancels on configuration changes/shutdown, scoped tasks do not leak, truncated/chunk-overflow HTTP bodies are rejected, and missing CPU counters remain unavailable.
 - Container history uses full IDs; multi-core CPU charts can exceed 100%. Development prefix-keyed histories remain stored for explicit legacy API queries.
 - Missing-Docker-endpoint tests use the native transport on Windows and Linux; unsupported transports have a separate configuration-error check.
+- Narrow Desktop windows keep branding and navigation within the sidebar, including Windows scrollbars; full navigation names remain available through button tooltips.
 
 ### Release boundaries
 

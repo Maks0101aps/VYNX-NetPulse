@@ -16,6 +16,16 @@ Separate server/agent archives include both binaries, the built Web interface, d
 
 Compare downloads against the platform's `SHA256SUMS-*.sha256` file. Installers are unsigned. Stop the previous application and back up its SQLite database before upgrading.
 
+## Native Desktop screenshots
+
+These captures come from the actual Tauri application on GitHub-hosted operating systems, using its embedded Rust core and native WebKitGTK/WebView2. Resource values belong to the CI hosts; host and network identifiers are concealed before capture. The WebDriver captures the application's client area.
+
+| Ubuntu 24.04 / WebKitGTK | Windows / WebView2 |
+| --- | --- |
+| ![Actual Linux Desktop infrastructure metrics](assets/desktop-linux.png) | ![Actual Windows Desktop infrastructure metrics](assets/desktop-windows.png) |
+
+Source: [successful native runtime checks and screenshot artifacts](https://github.com/Maks0101aps/VYNX-NetPulse/actions/runs/46279937675).
+
 ## What works
 
 - Local core-host CPU, RAM, swap, system uptime and mounted filesystem capacity, with bounded CPU/RAM/swap history and CSV/JSON export.
@@ -311,6 +321,8 @@ The telemetry tests cover bounded malformed input, per-session template isolatio
 The frontend regression test covers desktop initialization when stream patches arrive before the initial IPC snapshot. The Rust tests cover counter resets, target validation, ping parsing, retention/aggregation and destructive history clearing. The integration smoke check starts a real server with a temporary database and tests OS metrics, WebSocket delivery, API input/origin guards, localhost diagnostics, persistence across restart and preservation of preferences/device names during clearing. It never sweeps the network and removes its temporary data on exit. It selects an available loopback port.
 
 GitHub Actions runs core tests, Web checks and integration smoke checks on Linux and Windows. Native Desktop checks build and launch the actual Tauri executable through WebKitGTK/WebView2 WebDriver, verify OS-backed CPU/RAM/interface IPC, rendered charts, Infrastructure and Settings, and retain screenshots and result JSON as `desktop-evidence-*` artifacts. Linux runs in Xvfb; Windows uses the runner's desktop session. These checks exercise hosted operating systems; they do not certify every physical device, graphics driver or firmware.
+
+On the disposable Windows runner, an application-specific WebView2 policy temporarily enables loopback automation for the elevated CI account and is removed after the check. See [Microsoft's elevated-host override documentation](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/security#for-an-elevated-host-app-use-appropriate-override-flags).
 
 The [installer workflow](.github/workflows/release.yml) builds DEB/AppImage and NSIS/MSI packages plus server/agent archives on every `main` push without publishing. A stable version tag runs the full checks again and publishes a GitHub Release only after both platforms pass and their installers and checksums are ready. Version metadata and the exact tag commit are checked before packaging.
 
