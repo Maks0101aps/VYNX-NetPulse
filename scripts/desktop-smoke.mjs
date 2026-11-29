@@ -154,6 +154,12 @@ try {
     return s.interfaces?.length ? s : null;
   }, "real OS interfaces");
   assert.ok(snapshot.timestamp > 0);
+  assert.ok(
+    await execute(
+      'const sidebar=document.querySelector("aside"); return sidebar.scrollWidth<=sidebar.clientWidth;',
+    ),
+    "Sidebar must fit the native window width",
+  );
   const host = await waitFor(async () => {
     const s = await ipc("host_status");
     return s.sample?.memory_total > 0 && s.sample.cpu_percent != null
