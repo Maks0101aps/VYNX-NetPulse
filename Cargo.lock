@@ -2670,7 +2670,7 @@ dependencies = [
 
 [[package]]
 name = "netpulse-agent"
-version = "0.3.0-dev.5"
+version = "0.3.0"
 dependencies = [
  "netpulse-common",
  "netpulse-docker",
@@ -2684,14 +2684,15 @@ dependencies = [
 
 [[package]]
 name = "netpulse-common"
-version = "0.3.0-dev.5"
+version = "0.3.0"
 dependencies = [
  "serde",
+ "url",
 ]
 
 [[package]]
 name = "netpulse-core"
-version = "0.3.0-dev.5"
+version = "0.3.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2713,7 +2714,7 @@ dependencies = [
 
 [[package]]
 name = "netpulse-desktop"
-version = "0.3.0-dev.5"
+version = "0.3.0"
 dependencies = [
  "netpulse-common",
  "netpulse-core",
@@ -2726,7 +2727,7 @@ dependencies = [
 
 [[package]]
 name = "netpulse-docker"
-version = "0.3.0-dev.5"
+version = "0.3.0"
 dependencies = [
  "netpulse-common",
  "serde",
@@ -2736,7 +2737,7 @@ dependencies = [
 
 [[package]]
 name = "netpulse-server"
-version = "0.3.0-dev.5"
+version = "0.3.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2755,7 +2756,7 @@ dependencies = [
 
 [[package]]
 name = "netpulse-storage"
-version = "0.3.0-dev.5"
+version = "0.3.0"
 dependencies = [
  "netpulse-common",
  "serde_json",
@@ -2765,7 +2766,7 @@ dependencies = [
 
 [[package]]
 name = "netpulse-telemetry"
-version = "0.3.0-dev.5"
+version = "0.3.0"
 dependencies = [
  "netpulse-common",
  "netpulse-storage",

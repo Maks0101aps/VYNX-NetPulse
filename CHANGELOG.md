@@ -2,23 +2,49 @@
 
 Changes follow Semantic Versioning and Conventional Commits.
 
-## 0.3.0-dev.5 — Unreleased
+## 0.3.0 — 2026-11-29
+
+### Added
+
+- Infrastructure dashboard with real host resources, lightweight push agents for multiple hosts/networks, read-only Docker Engine monitoring and bounded histories.
+- Sustained local threshold rules with recovery hysteresis, persistent transitions, CSV export and optional desktop notifications.
+- Single-administrator remote access, PBKDF2 passwords, hashed API/agent tokens, revocable sessions and native HTTPS/WSS.
+- Protected token-file input for agents, systemd service templates, deployment instructions, and real TLS/agent plus controlled Docker API integration checks.
+
+### Fixed after development review
+
+- Revoked/expired sessions and API tokens terminate existing WebSockets; enabling auth invalidates anonymous streams. The client returns to sign-in rather than endlessly reconnecting.
+- Password/username changes atomically invalidate other sessions and API tokens; disabled credentials cannot reappear after re-enabling auth. Login attempts and expensive verification work are bounded before execution.
+- New password hashes use 600,000 PBKDF2-HMAC-SHA256 iterations. Credential parse errors are redacted, password-input DTOs omit Debug, and responses disable caching.
+- TLS handshakes and queued workers are bounded and cancelled on listener shutdown. Proxy deployments retain Secure cookies and cannot disable authentication, including loopback backends.
+- Agent authentication, token changes and report publication serialize; unknown peers cannot bypass source-IP restrictions. Freshness follows the reporting interval instead of a fixed 20 seconds.
+- Remote agent traffic requires HTTPS; dedicated HTTP ingest is loopback-only. Redirects, URL credentials, implicit proxies and remote Docker named pipes are rejected.
+- Docker polling cancels on configuration changes/shutdown, scoped tasks do not leak, truncated/chunk-overflow HTTP bodies are rejected, and missing CPU counters remain unavailable.
+- Container history uses full IDs; multi-core CPU charts can exceed 100%. Development prefix-keyed histories remain stored for explicit legacy API queries.
+
+### Release boundaries
+
+- One administrator identity; per-user/site roles, remote command execution, container control and external alert delivery are future work.
+- Agent container summaries are live; separate remote container history and remote-agent alert rules are not included.
+- Linux/browser checks and protocol integration tests do not certify Windows runtime or every physical exporter/firmware. Windows CI is configured; OS/daemon permissions remain prerequisites.
+
+## 0.3.0-dev.5 — Development preview
 
 - Add authenticated remote access for `netpulse-server` with PBKDF2-HMAC-SHA256 (`ring`) passwords, per-IP login rate limiting (`429 Retry-After`), `HttpOnly; SameSite=Strict` sessions (and `Secure` under TLS), personal API tokens (`npapi_...`), and active session management.
 - Add native TLS 1.2/1.3 listener (`tokio-rustls` + `rustls` PEM loader) supporting HTTPS and WSS (`NETPULSE_TLS_CERT`, `NETPULSE_TLS_KEY`), HSTS headers, and startup guards that refuse non-loopback HTTP binding without authentication and TLS (or explicit `NETPULSE_ALLOW_INSECURE_PROXY=1`).
 - Add Svelte Login screen, sign-out control, and Settings Remote access & authentication panel; upgrade storage to schema 7 and verify via `scripts/auth-smoke.mjs`.
 
-## 0.3.0-dev.4 — Unreleased
+## 0.3.0-dev.4 — Development preview
 
 - Add shared `netpulse-docker` Engine API client supporting Unix sockets, Windows named pipes, and loopback TCP endpoints (`DOCKER_HOST` or explicit override), collecting container inventory, cgroup v1/v2 CPU%, memory usage/limits, network Rx/Tx, block R/W, and PIDs.
 - Add opt-in background Docker polling, bounded `container_samples` history (100,000 rows), retention/clear integration, `netpulse-agent --docker` reporting, Infrastructure Docker tab, and `scripts/docker-smoke.mjs` (schema 6).
 
-## 0.3.0-dev.3 — Unreleased
+## 0.3.0-dev.3 — Development preview
 
 - Add standalone lightweight `netpulse-agent` binary pushing real `sysinfo` CPU, memory, swap, disk, and interface metrics over HTTP/HTTPS (`--ca-cert`, `--once`, `--interval`) with constant-time SHA-256 bearer tokens (`npag_...`) and optional per-agent source IP allowlists.
 - Add optional dedicated agent ingest listener in `netpulse-core` (for Desktop or isolated LAN ingest), `POST /api/agents/ingest` in `netpulse-server`, bounded `agent_samples` history, Infrastructure Remote agents tab, and `scripts/agents-smoke.mjs` (schema 5).
 
-## 0.3.0-dev.2 — Unreleased
+## 0.3.0-dev.2 — Development preview
 
 - Add opt-in local CPU, memory, swap and selected-filesystem threshold rules, shared across Web and Desktop.
 - Evaluate sustained thresholds using monotonic elapsed time and separate recovery thresholds; missing/stale data is unknown and breaks pending duration without inventing recovery.
@@ -27,7 +53,7 @@ Changes follow Semantic Versioning and Conventional Commits.
 - Add optional native desktop notifications for committed transitions, using the existing notification setting. No external delivery services are contacted.
 - Upgrade storage to schema 4, add validation and lifecycle tests, and add real-memory alert integration checks to CI. Agent, Docker and remote administration remain future 0.3 work.
 
-## 0.3.0-dev.1 — Unreleased
+## 0.3.0-dev.1 — Development preview
 
 - Begin Infrastructure with real local core-host CPU, RAM, swap, system uptime and mounted filesystem capacities, shared by Desktop and Web.
 - Independently collect OS metrics about every five seconds without enumerating processes; first CPU rates and missing capacities remain unavailable.
